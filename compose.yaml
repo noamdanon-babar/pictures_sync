@@ -10,7 +10,7 @@ services:
       - "${HOST_PORT:-3000}:3000"
     environment:
       APP_USER: ${APP_USER:-admin}
-      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+      APP_PASSWORD: ${APP_PASSWORD:-}
     volumes:
       # Photos and videos
       - type: bind

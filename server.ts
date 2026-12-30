@@ -13,14 +13,13 @@ const STORAGE_DIR = path.join(process.cwd(), "storage");
 const CONFIG_FILE = path.join(STORAGE_DIR, "config.json");
 const DATA_FILE = path.join(STORAGE_DIR, "data.json");
 
-// Local-only by default. Listening on the network requires a password.
+// Local-only by default. Login is required only when APP_PASSWORD is set.
 const BIND_HOST = process.env.BIND_HOST || "127.0.0.1";
 const APP_USER = process.env.APP_USER || "admin";
 const APP_PASSWORD = process.env.APP_PASSWORD || "";
 
 if (!["127.0.0.1", "::1", "localhost"].includes(BIND_HOST) && !APP_PASSWORD) {
-  console.error("APP_PASSWORD must be set when BIND_HOST is not a loopback address.");
-  process.exit(1);
+  console.warn("No APP_PASSWORD set: anyone on the network can view, change and delete photos.");
 }
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest();
