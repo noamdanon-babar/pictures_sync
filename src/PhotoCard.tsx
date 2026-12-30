@@ -126,11 +126,11 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
       exit={{ opacity: 0, scale: 0.9 }}
       onClick={() => isBatchMode && onSelect()}
       onContextMenu={handleContextMenu}
-      className={`group bg-white rounded-2xl overflow-hidden border transition-all cursor-pointer ${
+      className={`group bg-white overflow-hidden border transition-all cursor-pointer ${
         isSelected 
           ? "border-emerald-500 ring-2 ring-emerald-500/20 shadow-lg"
           : "border-stone-200 shadow-sm hover:shadow-md"
-      } ${viewMode === "list" ? "flex flex-row h-20" : "flex flex-col"}`}
+      } ${viewMode === "sm" || viewMode === "md" ? "rounded-md sm:rounded-2xl" : "rounded-2xl"} ${viewMode === "list" ? "flex flex-row h-20" : "flex flex-col"}`}
     >
       <div 
         onClick={(e) => { if (!isBatchMode) { e.stopPropagation(); onView(); } }}
@@ -162,7 +162,10 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
         )}
       </div>
 
-      <div className={`${viewMode === "list" ? "p-3" : "p-4"} flex-1 flex flex-col justify-between ${viewMode === "list" ? "min-w-0" : ""}`}>
+      <div className={`${viewMode === "list" ? "p-3" : "p-4"} flex-1 ${
+        // Small tiles have no room for text; the name and date appear when a photo is opened
+        viewMode === "md" ? "hidden md:flex" : viewMode === "sm" ? "hidden xl:flex" : "flex"
+      } flex-col justify-between ${viewMode === "list" ? "min-w-0" : ""}`}>
         <div className="flex justify-between items-start gap-2">
           <div className="min-w-0 flex-1">
             {isRenaming ? (

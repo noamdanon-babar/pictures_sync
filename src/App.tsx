@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "motion/react";
 import JSZip from "jszip";
 import { v4 as uuidv4 } from "uuid";
 import PhotoCard from "./PhotoCard";
+import PhotoViewer from "./PhotoViewer";
 import TrashModal from "./TrashModal";
 import { monthKey, monthLabel, photoDate } from "./photoDate";
 
@@ -93,7 +94,7 @@ export default function App() {
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<string[]>([]);
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [zipping, setZipping] = useState(false);
-  const [gridSize, setGridSize] = useState<"sm" | "md" | "lg" | "list">("list");
+  const [gridSize, setGridSize] = useState<"sm" | "md" | "lg" | "list">("md");
   const [sortBy, setSortBy] = useState<"name" | "date" | "tag">("date");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [directoryHandle, setDirectoryHandle] = useState<FileSystemDirectoryHandle | null>(null);
@@ -428,6 +429,10 @@ export default function App() {
         method: "DELETE",
       });
       if (response.ok) {
+        if (selectedPhoto?.id === id) {
+          const index = filteredPhotos.findIndex((p) => p.id === id);
+          setSelectedPhoto(filteredPhotos[index + 1] || filteredPhotos[index - 1] || null);
+        }
         setPhotos(photos.filter((p) => p.id !== id));
         setPhotoToDelete(null);
       }
@@ -596,7 +601,7 @@ export default function App() {
     const matchesSearch = photo.originalName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       photo.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()));
     const matchesTags = selectedTags.length === 0 || selectedTags.every(tag => photo.tags.includes(tag));
-    const matchesFolder = (photo.folderId || null) === (currentFolderId || null);
+    const matchesFolder = currentFolderId === null || photo.folderId === currentFolderId;
     return matchesSearch && matchesTags && matchesFolder;
   }).sort((a, b) => {
     let comparison = 0;
@@ -1059,38 +1064,36 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 bg-white border border-stone-200 p-1.5 rounded-2xl shrink-0 self-end md:self-center">
-            {gridSize === "list" && (
-              <div className="flex items-center gap-1 pr-2 mr-2 border-r border-stone-200">
-                <button
-                  onClick={() => setSortBy("name")}
-                  className={`p-2 rounded-xl transition-all ${sortBy === "name" ? "bg-stone-100 text-stone-900" : "text-stone-400 hover:text-stone-600"}`}
-                  title="Sort by Name"
-                >
-                  <ArrowUpAZ size={18} />
-                </button>
-                <button
-                  onClick={() => setSortBy("date")}
-                  className={`p-2 rounded-xl transition-all ${sortBy === "date" ? "bg-stone-100 text-stone-900" : "text-stone-400 hover:text-stone-600"}`}
-                  title="Sort by Date"
-                >
-                  <Calendar size={18} />
-                </button>
-                <button
-                  onClick={() => setSortBy("tag")}
-                  className={`p-2 rounded-xl transition-all ${sortBy === "tag" ? "bg-stone-100 text-stone-900" : "text-stone-400 hover:text-stone-600"}`}
-                  title="Sort by Tag"
-                >
-                  <Hash size={18} />
-                </button>
-                <button
-                  onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
-                  className="p-2 rounded-xl text-emerald-600 hover:bg-emerald-50 transition-all"
-                  title={sortOrder === "asc" ? "Ascending" : "Descending"}
-                >
-                  {sortOrder === "asc" ? <SortAsc size={18} /> : <SortDesc size={18} />}
-                </button>
-              </div>
-            )}
+            <div className="flex items-center gap-1 pr-2 mr-2 border-r border-stone-200">
+              <button
+                onClick={() => setSortBy("name")}
+                className={`p-2 rounded-xl transition-all ${sortBy === "name" ? "bg-stone-100 text-stone-900" : "text-stone-400 hover:text-stone-600"}`}
+                title="Sort by Name"
+              >
+                <ArrowUpAZ size={18} />
+              </button>
+              <button
+                onClick={() => setSortBy("date")}
+                className={`p-2 rounded-xl transition-all ${sortBy === "date" ? "bg-stone-100 text-stone-900" : "text-stone-400 hover:text-stone-600"}`}
+                title="Sort by Date"
+              >
+                <Calendar size={18} />
+              </button>
+              <button
+                onClick={() => setSortBy("tag")}
+                className={`p-2 rounded-xl transition-all ${sortBy === "tag" ? "bg-stone-100 text-stone-900" : "text-stone-400 hover:text-stone-600"}`}
+                title="Sort by Tag"
+              >
+                <Hash size={18} />
+              </button>
+              <button
+                onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
+                className="p-2 rounded-xl text-emerald-600 hover:bg-emerald-50 transition-all"
+                title={sortOrder === "asc" ? "Ascending" : "Descending"}
+              >
+                {sortOrder === "asc" ? <SortAsc size={18} /> : <SortDesc size={18} />}
+              </button>
+            </div>
             <button
               onClick={() => setGridSize("lg")}
               className={`p-1.5 rounded-lg transition-all ${gridSize === "lg" ? "bg-stone-100 text-stone-900" : "text-stone-400 hover:text-stone-600"}`}
@@ -1137,14 +1140,14 @@ export default function App() {
             <p className="text-stone-500">Try uploading some photos or adjusting your search.</p>
           </div>
         ) : (
-          <div className={`grid gap-6 ${
+          <div className={`grid ${
             gridSize === "sm" 
-              ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8" 
+              ? "grid-cols-6 xl:grid-cols-8 gap-1 sm:gap-3 lg:gap-6" 
               : gridSize === "md"
-              ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+              ? "grid-cols-4 gap-1 sm:gap-4 lg:gap-6"
               : gridSize === "lg"
-              ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3"
-              : "grid-cols-1"
+              ? "grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"
+              : "grid-cols-1 gap-3"
           }`}>
             <AnimatePresence mode="popLayout">
               {filteredPhotos.flatMap((photo, index) => {
@@ -1155,7 +1158,7 @@ export default function App() {
                     <motion.h2
                       layout
                       key={`month-${monthKey(photo)}`}
-                      className="col-span-full text-lg font-semibold text-stone-900 -mb-2"
+                      className="col-span-full text-lg font-semibold text-stone-900 pt-3 pb-1 lg:pt-0"
                     >
                       {monthLabel(photo)}
                     </motion.h2>
@@ -1191,10 +1194,10 @@ export default function App() {
             initial={{ y: 100, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 100, opacity: 0 }}
-            className="fixed bottom-8 left-1/2 -translate-x-1/2 z-40"
+            className="fixed inset-x-2 bottom-4 sm:bottom-8 z-40 flex justify-center pointer-events-none"
           >
-            <div className="bg-stone-900 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-6 border border-white/10 backdrop-blur-xl">
-              <div className="flex items-center gap-3 pr-6 border-r border-white/10">
+            <div className="bg-stone-900 text-white px-4 sm:px-6 py-3 sm:py-4 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border border-white/10 backdrop-blur-xl pointer-events-auto">
+              <div className="flex items-center gap-3 lg:pr-6 lg:border-r border-white/10">
                 <button
                   onClick={selectAll}
                   className="p-2 hover:bg-white/10 rounded-lg transition-colors"
@@ -1207,58 +1210,58 @@ export default function App() {
                 </span>
               </div>
               
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5 sm:gap-3">
                 <button
                   onClick={handleBatchDownload}
                   disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:hover:bg-emerald-600 px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Download as ZIP"
+                  className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:hover:bg-emerald-600 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                  title="Download as ZIP" aria-label="Download as ZIP"
                 >
                   {zipping ? <Loader2 className="animate-spin" size={18} /> : <Download size={18} />}
-                  ZIP
+                  <span className="hidden lg:inline">ZIP</span>
                 </button>
                 <button
                   onClick={handleIndividualDownload}
                   disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Download files individually"
+                  className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                  title="Download files individually" aria-label="Download files individually"
                 >
                   <Files size={18} />
-                  Individual
+                  <span className="hidden lg:inline">Individual</span>
                 </button>
                 <button
                   onClick={() => setShowMoveToFolderModal(true)}
                   disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Move selected items to a folder"
+                  className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                  title="Move selected items to a folder" aria-label="Move selected items to a folder"
                 >
                   <FolderCheck size={18} />
-                  Move
+                  <span className="hidden lg:inline">Move</span>
                 </button>
                 <button
                   onClick={() => setShowBatchTagModal(true)}
                   disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Tag selected items"
+                  className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                  title="Tag selected items" aria-label="Tag selected items"
                 >
                   <Tag size={18} />
-                  Tag
+                  <span className="hidden lg:inline">Tag</span>
                 </button>
                 <button
                   onClick={() => setShowBatchDeleteConfirm(true)}
                   disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 disabled:opacity-50 px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Delete selected items"
+                  className="flex items-center gap-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                  title="Delete selected items" aria-label="Delete selected items"
                 >
                   <Trash2 size={18} />
-                  Delete
+                  <span className="hidden lg:inline">Delete</span>
                 </button>
                 <button
                   onClick={() => {
                     setIsBatchMode(false);
                     setSelectedPhotoIds([]);
                   }}
-                  className="px-4 py-2 hover:bg-white/10 rounded-xl font-medium transition-colors"
+                  className="px-3 sm:px-4 py-2 hover:bg-white/10 rounded-xl font-medium transition-colors"
                 >
                   Cancel
                 </button>
@@ -1269,84 +1272,17 @@ export default function App() {
       </AnimatePresence>
 
       {/* Photo Modal */}
-      <AnimatePresence>
-        {selectedPhoto && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
-            onClick={() => setSelectedPhoto(null)}
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="relative max-w-5xl w-full max-h-[90vh] flex flex-col items-center"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                onClick={() => setSelectedPhoto(null)}
-                className="absolute -top-12 right-0 p-2 text-white/70 hover:text-white transition-colors"
-              >
-                <X size={32} />
-              </button>
-
-              <div className="relative w-full h-full flex items-center justify-center overflow-hidden rounded-2xl bg-stone-900">
-                {selectedPhoto.filename.toLowerCase().endsWith(".mov") || 
-                 selectedPhoto.filename.toLowerCase().endsWith(".mp4") ||
-                 selectedPhoto.filename.toLowerCase().endsWith(".webm") ? (
-                  <video
-                    src={`/uploads/${selectedPhoto.filename}`}
-                    className="max-w-full max-h-full"
-                    controls
-                    autoPlay
-                  />
-                ) : (
-                  <img
-                    src={`/uploads/${selectedPhoto.filename}`}
-                    alt={selectedPhoto.originalName}
-                    className="max-w-full max-h-full object-contain"
-                    referrerPolicy="no-referrer"
-                  />
-                )}
-              </div>
-
-              <div className="mt-4 w-full flex items-center justify-between text-white">
-                <div className="max-w-[70%]">
-                  <h3 
-                    onClick={() => {
-                      const newName = prompt("Rename media to:", selectedPhoto.originalName);
-                      if (newName && newName !== selectedPhoto.originalName) {
-                        handleRename(selectedPhoto.id, newName);
-                      }
-                    }}
-                    className="text-lg font-medium truncate cursor-pointer hover:text-emerald-400 transition-colors"
-                    title="Click to rename"
-                  >
-                    {selectedPhoto.originalName}
-                  </h3>
-                  <div className="flex flex-wrap gap-2 mt-1">
-                    {selectedPhoto.tags.map(tag => (
-                      <span key={tag} className="px-2 py-0.5 bg-white/10 rounded text-xs">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <a
-                  href={`/uploads/${selectedPhoto.filename}`}
-                  download={selectedPhoto.originalName}
-                  className="flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-medium transition-colors shrink-0"
-                >
-                  <Download size={20} />
-                  Download
-                </a>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {selectedPhoto && (
+        <PhotoViewer
+          photos={filteredPhotos}
+          photo={selectedPhoto}
+          paused={photoToDelete !== null}
+          onChange={setSelectedPhoto}
+          onClose={() => setSelectedPhoto(null)}
+          onRename={handleRename}
+          onDelete={setPhotoToDelete}
+        />
+      )}
 
       {showTrash && <TrashModal onClose={() => setShowTrash(false)} onRestored={fetchPhotos} />}
 
