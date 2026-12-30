@@ -1,18 +1,52 @@
 @import "tailwindcss";
 
+/* Colors that need their own dark value. Everything else comes from the stone scale, which is reversed below. */
 @theme {
-  --variant-dark: (&:where(.dark, .dark *));
+  --color-surface: #ffffff; /* cards, dialogs and buttons */
+  --color-ink: #1c1917; /* dark panels with white text, in both modes */
+  --color-accent: #047857; /* green text and icons */
+  --color-danger: #dc2626; /* red text and icons */
 }
 
-@layer base {
-  :root {
-    color-scheme: light;
-  }
-  :root.dark {
-    color-scheme: dark;
-  }
-  body.dark {
-    background-color: #1c1917; /* stone-900 */
-    color: #f5f5f4; /* stone-100 */
-  }
+:root {
+  color-scheme: light;
+}
+
+html {
+  background-color: var(--color-stone-50);
+}
+
+:root[data-switching] * {
+  transition: none !important;
+}
+
+/* Set in index.html from the saved choice or the system setting */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-surface: #211e1c;
+  --color-ink: #44403c;
+  --color-accent: #34d399;
+  --color-danger: #f87171;
+
+  --color-stone-50: #141210;
+  --color-stone-100: #2e2a27;
+  --color-stone-200: #3d3835;
+  --color-stone-300: #57514d;
+  --color-stone-400: #958f8a;
+  --color-stone-500: #a8a29e;
+  --color-stone-600: #c9c4c0;
+  --color-stone-700: #d6d3d1;
+  --color-stone-800: #e7e5e4;
+  --color-stone-900: #f5f5f4;
+
+  --color-emerald-50: #0f2f25;
+  --color-emerald-100: #143d30;
+  --color-red-50: #3a1919;
+  --color-red-100: #471e1e;
+  --color-red-200: #7f1d1d;
+  --color-amber-100: #3b2a0a;
+  --color-amber-200: #523a0d;
+  --color-amber-600: #fbbf24;
+  --color-amber-700: #fcd34d;
 }

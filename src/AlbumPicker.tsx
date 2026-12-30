@@ -40,7 +40,7 @@ export default function AlbumPicker({ albums, photos, onSet, onCreate, onClose }
       <div
         role="dialog"
         aria-label="Albums"
-        className="bg-white text-stone-900 rounded-3xl p-6 max-w-md w-full max-h-[85vh] flex flex-col shadow-2xl"
+        className="bg-surface text-stone-900 rounded-3xl p-6 max-w-md w-full max-h-[85vh] flex flex-col shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-1">

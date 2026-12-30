@@ -163,7 +163,7 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
       onPointerUp={cancelPress}
       onPointerCancel={cancelPress}
       onClickCapture={handleClickCapture}
-      className={`group select-none [-webkit-touch-callout:none] bg-white overflow-hidden border transition-all cursor-pointer ${
+      className={`group select-none [-webkit-touch-callout:none] bg-surface overflow-hidden border transition-all cursor-pointer ${
         isSelected 
           ? "border-emerald-500 ring-2 ring-emerald-500/20 shadow-lg"
           : "border-stone-200 shadow-sm hover:shadow-md"
@@ -187,7 +187,7 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
         )}
         
         {isBatchMode && (
-          <div className={`absolute inset-0 flex items-center justify-center transition-colors ${isLocked ? "bg-white/60" : isSelected ? "bg-emerald-500/10" : "bg-black/5"}`}>
+          <div className={`absolute inset-0 flex items-center justify-center transition-colors ${isLocked ? "bg-surface/60" : isSelected ? "bg-emerald-500/10" : "bg-black/5"}`}>
             <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 transition-all ${
               isLocked
                 ? "bg-stone-400 border-stone-400 text-white"
@@ -215,13 +215,13 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   onBlur={() => setIsRenaming(false)}
-                  className="w-full px-2 py-0.5 text-sm bg-white border border-emerald-500 rounded outline-none"
+                  className="w-full px-2 py-0.5 text-sm bg-surface border border-emerald-500 rounded outline-none"
                 />
               </form>
             ) : (
               <h4 
                 onClick={(e) => { e.stopPropagation(); setIsRenaming(true); }}
-                className="font-medium text-stone-900 truncate mb-1 cursor-pointer hover:text-emerald-600 transition-colors" 
+                className="font-medium text-stone-900 truncate mb-1 cursor-pointer hover:text-accent transition-colors" 
                 title="Click to rename"
               >
                 {photo.originalName}
@@ -236,7 +236,7 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
                 >
                   {tag}
                   {isEditingTags && (
-                    <button onClick={() => removeTag(tag)} className="hover:text-red-500">
+                    <button onClick={() => removeTag(tag)} className="hover:text-danger">
                       <X size={10} />
                     </button>
                   )}
@@ -250,7 +250,7 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
                     onChange={(e) => setNewTag(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addTag()}
                     placeholder="Tag..."
-                    className="flex-1 text-[10px] bg-white border border-stone-200 rounded-md px-2 py-0.5 focus:outline-none focus:border-emerald-500"
+                    className="flex-1 text-[10px] bg-surface border border-stone-200 rounded-md px-2 py-0.5 focus:outline-none focus:border-emerald-500"
                   />
                   <button
                     onClick={addTag}
@@ -289,7 +289,7 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             style={{ top: contextMenu.y, left: contextMenu.x }}
-            className="fixed z-[100] min-w-[180px] bg-white border border-stone-200 rounded-xl shadow-2xl py-1 overflow-hidden"
+            className="fixed z-[100] min-w-[180px] bg-surface border border-stone-200 rounded-xl shadow-2xl py-1 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <ContextMenuItem 
@@ -323,7 +323,7 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
               icon={<Trash2 size={16} />} 
               label="Delete" 
               onClick={onDelete} 
-              className="text-red-600 hover:bg-red-50" 
+              className="text-danger hover:bg-red-50" 
             />
           </motion.div>
         )}

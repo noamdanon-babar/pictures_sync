@@ -68,7 +68,7 @@ export default function TrashModal({ onClose, onRestored }: TrashModalProps) {
       <div
         role="dialog"
         aria-label="Trash"
-        className="bg-white rounded-3xl p-6 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-stone-200"
+        className="bg-surface rounded-3xl p-6 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-stone-200"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 mb-1">
@@ -81,7 +81,7 @@ export default function TrashModal({ onClose, onRestored }: TrashModalProps) {
           Items are permanently deleted after {retentionDays} days.
         </p>
 
-        {error && <p className="text-sm text-red-600 mb-3">{error}</p>}
+        {error && <p className="text-sm text-danger mb-3">{error}</p>}
 
         <div className="overflow-y-auto flex-1">
           {loading ? (
@@ -106,7 +106,7 @@ export default function TrashModal({ onClose, onRestored }: TrashModalProps) {
                   <button
                     onClick={() => run("restore", [photo.id])}
                     disabled={busy}
-                    className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-accent bg-emerald-50 hover:bg-emerald-100 rounded-lg disabled:opacity-50"
                   >
                     <RotateCcw size={14} />
                     Restore
@@ -116,7 +116,7 @@ export default function TrashModal({ onClose, onRestored }: TrashModalProps) {
                     disabled={busy}
                     aria-label={`Permanently delete ${photo.originalName}`}
                     title="Delete permanently"
-                    className="p-2 text-stone-400 hover:text-red-600 disabled:opacity-50"
+                    className="p-2 text-stone-400 hover:text-danger disabled:opacity-50"
                   >
                     <Trash2 size={16} />
                   </button>

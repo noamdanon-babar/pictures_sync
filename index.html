@@ -7,6 +7,25 @@
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#ffffff" />
+    <script>
+      // Inline, so that the page never flashes in the wrong colors
+      (function () {
+        var system = matchMedia("(prefers-color-scheme: dark)");
+        window.applyTheme = function () {
+          var saved = localStorage.getItem("theme");
+          var dark = saved ? saved === "dark" : system.matches;
+          var root = document.documentElement;
+          // Change all colors at once, without fading each element
+          root.toggleAttribute("data-switching", true);
+          root.dataset.theme = dark ? "dark" : "light";
+          void root.offsetHeight;
+          root.removeAttribute("data-switching");
+          document.querySelector("meta[name=theme-color]").content = dark ? "#211e1c" : "#ffffff";
+        };
+        system.addEventListener("change", window.applyTheme);
+        window.applyTheme();
+      })();
+    </script>
     <title>MediaSync</title>
   </head>
   <body>

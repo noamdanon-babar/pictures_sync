@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Upload, Tag, Trash2, Plus, X, Search, Image as ImageIcon, Loader2, Info, Download, Maximize2, CheckSquare, Square, Check, LayoutGrid, Grid3X3, Grid2X2, Files, Settings, Folder, List, BookImage, Edit2, ArrowUpDown, ArrowUpAZ, ArrowDownAZ, Calendar, Hash, SortAsc, SortDesc, CheckCircle2, AlertCircle } from "lucide-react";
+import { Upload, Tag, Trash2, Plus, X, Search, Image as ImageIcon, Loader2, Info, Download, Maximize2, CheckSquare, Square, Check, LayoutGrid, Grid3X3, Grid2X2, Files, Settings, Folder, List, BookImage, Edit2, Moon, ArrowUpDown, ArrowUpAZ, ArrowDownAZ, Calendar, Hash, SortAsc, SortDesc, CheckCircle2, AlertCircle } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import JSZip from "jszip";
 import { v4 as uuidv4 } from "uuid";
 import AlbumPicker from "./AlbumPicker";
 import PhotoCard from "./PhotoCard";
 import PhotoViewer from "./PhotoViewer";
+import ThemePicker from "./ThemePicker";
 import TrashModal from "./TrashModal";
 import { monthKey, monthLabel, photoDate } from "./photoDate";
 
@@ -795,11 +796,11 @@ export default function App() {
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900 font-sans">
       {/* Header */}
-      <header className="sticky top-0 z-10 bg-white/80 backdrop-blur-md border-b border-stone-200">
+      <header className="sticky top-0 z-10 bg-surface/80 backdrop-blur-md border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-10 h-10 bg-emerald-100 rounded-xl flex items-center justify-center">
-              <ImageIcon className="text-emerald-600" size={24} />
+              <ImageIcon className="text-accent" size={24} />
             </div>
             <h1 className="text-xl font-semibold tracking-tight">MediaSync</h1>
           </div>
@@ -814,8 +815,8 @@ export default function App() {
               onClick={() => setShowSettings(!showSettings)}
               className={`p-2 rounded-xl transition-all ${
                 showSettings 
-                  ? "bg-stone-900 text-white" 
-                  : "bg-white border border-stone-200 text-stone-600 hover:border-stone-900"
+                  ? "bg-ink text-white" 
+                  : "bg-surface border border-stone-200 text-stone-600 hover:border-stone-900"
               }`}
               title="Settings"
             >
@@ -829,8 +830,8 @@ export default function App() {
               }}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
                 isBatchMode 
-                  ? "bg-stone-900 text-white" 
-                  : "bg-white border border-stone-200 text-stone-600 hover:border-stone-900"
+                  ? "bg-ink text-white" 
+                  : "bg-surface border border-stone-200 text-stone-600 hover:border-stone-900"
               }`}
             >
               {isBatchMode ? <X size={20} /> : <CheckSquare size={20} />}
@@ -865,7 +866,7 @@ export default function App() {
             animate={{ opacity: 1, y: 0 }}
             className="mb-6 p-4 bg-red-50 border border-red-200 rounded-2xl flex items-center justify-between gap-4"
           >
-            <div className="flex items-center gap-3 text-red-600">
+            <div className="flex items-center gap-3 text-danger">
               <Info size={20} />
               <p className="font-medium">{uploadError}</p>
             </div>
@@ -873,7 +874,7 @@ export default function App() {
               onClick={() => setUploadError(null)}
               className="p-1 hover:bg-red-100 rounded-lg transition-colors"
             >
-              <X size={18} className="text-red-600" />
+              <X size={18} className="text-danger" />
             </button>
           </motion.div>
         )}
@@ -887,7 +888,7 @@ export default function App() {
               exit={{ height: 0, opacity: 0 }}
               className="overflow-hidden mb-8"
             >
-              <div className="bg-white border border-stone-200 rounded-3xl p-6 shadow-sm">
+              <div className="bg-surface border border-stone-200 rounded-3xl p-6 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-semibold flex items-center gap-2">
                     <Settings size={20} className="text-stone-400" />
@@ -902,7 +903,18 @@ export default function App() {
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 bg-stone-50 rounded-2xl border border-stone-100">
                     <div>
                       <h3 className="font-medium text-stone-900 flex items-center gap-2">
-                        <Folder size={18} className="text-emerald-600" />
+                        <Moon size={18} className="text-accent" />
+                        Appearance
+                      </h3>
+                      <p className="text-sm text-stone-500 mt-1">Saved on this device only.</p>
+                    </div>
+                    <ThemePicker />
+                  </div>
+
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 bg-stone-50 rounded-2xl border border-stone-100">
+                    <div>
+                      <h3 className="font-medium text-stone-900 flex items-center gap-2">
+                        <Folder size={18} className="text-accent" />
                         Default Download Folder
                       </h3>
                       <p className="text-sm text-stone-500 mt-1">
@@ -916,7 +928,7 @@ export default function App() {
                         </p>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {directoryHandle ? (
                         <>
                           {dirPermissionStatus !== "granted" && (
@@ -929,13 +941,13 @@ export default function App() {
                           )}
                           <button
                             onClick={handleSelectDirectory}
-                            className="px-4 py-2 bg-white border border-stone-200 text-stone-600 hover:border-stone-900 rounded-xl text-sm font-medium transition-colors"
+                            className="px-4 py-2 bg-surface border border-stone-200 text-stone-600 hover:border-stone-900 rounded-xl text-sm font-medium transition-colors"
                           >
                             Change Folder
                           </button>
                           <button
                             onClick={clearDirectory}
-                            className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-xl text-sm font-medium transition-colors"
+                            className="px-4 py-2 text-danger hover:bg-red-50 rounded-xl text-sm font-medium transition-colors"
                           >
                             Clear
                           </button>
@@ -954,24 +966,24 @@ export default function App() {
 
                   <div className="p-4 bg-stone-50 rounded-2xl border border-stone-100">
                     <h3 className="font-medium text-stone-900 flex items-center gap-2 mb-2">
-                      <Upload size={18} className="text-emerald-600" />
+                      <Upload size={18} className="text-accent" />
                       Server Upload Directory
                     </h3>
                     <p className="text-sm text-stone-500 mb-4">
                       The folder on your computer where the app stores uploaded photos.
                     </p>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <input
                         type="text"
                         value={newUploadsDir}
                         onChange={(e) => setNewUploadsDir(e.target.value)}
                         placeholder="e.g. C:\Photos or /Users/me/photos"
-                        className="flex-1 px-4 py-2 bg-white border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                        className="w-full md:w-auto md:flex-1 min-w-0 px-4 py-2 bg-surface border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                       />
                       <button
                         onClick={handleUpdateUploadsDir}
                         disabled={isUpdatingUploadsDir || newUploadsDir === uploadsDir}
-                        className="px-4 py-2 bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50 rounded-xl text-sm font-medium transition-colors"
+                        className="px-4 py-2 bg-ink text-white hover:bg-ink/80 disabled:opacity-50 rounded-xl text-sm font-medium transition-colors"
                       >
                         {isUpdatingUploadsDir ? "Updating..." : "Update"}
                       </button>
@@ -1004,7 +1016,7 @@ export default function App() {
                         </button>
                       )}
                     </div>
-                    <p className="text-[10px] text-stone-400 dark:text-stone-500 mt-2 italic">
+                    <p className="text-[10px] text-stone-400 mt-2 italic">
                       Note: Changing this won't move existing photos, but new uploads will go here.
                     </p>
                   </div>
@@ -1029,7 +1041,7 @@ export default function App() {
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all shrink-0 ${
                 currentAlbumId === null
                   ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"
-                  : "bg-white border border-stone-200 text-stone-600 hover:border-emerald-500"
+                  : "bg-surface border border-stone-200 text-stone-600 hover:border-emerald-500"
               }`}
             >
               <ImageIcon size={16} />
@@ -1043,7 +1055,7 @@ export default function App() {
                 className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all shrink-0 ${
                   currentAlbumId === album.id
                     ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"
-                    : "bg-white border border-stone-200 text-stone-600 hover:border-emerald-500"
+                    : "bg-surface border border-stone-200 text-stone-600 hover:border-emerald-500"
                 }`}
               >
                 <BookImage size={16} />
@@ -1056,7 +1068,7 @@ export default function App() {
                 const name = prompt("Name of the new album:")?.trim();
                 if (name) handleCreateAlbum(name).then(album => album && setCurrentAlbumId(album.id));
               }}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border border-dashed border-stone-300 text-stone-500 hover:border-emerald-500 hover:text-emerald-600 transition-all shrink-0"
+              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border border-dashed border-stone-300 text-stone-500 hover:border-emerald-500 hover:text-accent transition-all shrink-0"
             >
               <Plus size={16} />
               New Album
@@ -1064,7 +1076,7 @@ export default function App() {
 
             <button
               onClick={() => setShowTrash(true)}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-white border border-stone-200 text-stone-600 hover:border-stone-900 transition-all shrink-0"
+              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-surface border border-stone-200 text-stone-600 hover:border-stone-900 transition-all shrink-0"
             >
               <Trash2 size={16} />
               Trash
@@ -1085,13 +1097,13 @@ export default function App() {
             <button
               onClick={() => handleDeleteAlbum(currentAlbum)}
               title="Delete album" aria-label="Delete album"
-              className="p-2 rounded-lg text-stone-400 hover:text-red-600 hover:bg-stone-100 shrink-0"
+              className="p-2 rounded-lg text-stone-400 hover:text-danger hover:bg-stone-100 shrink-0"
             >
               <Trash2 size={16} />
             </button>
             <button
               onClick={() => startAddingTo(currentAlbum.id)}
-              className="ml-auto flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 shrink-0"
+              className="ml-auto flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-emerald-50 text-accent hover:bg-emerald-100 shrink-0"
             >
               <Plus size={16} />
               Add photos
@@ -1109,7 +1121,7 @@ export default function App() {
                 placeholder="Search by name or tag..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-11 pr-4 py-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-sm"
+                className="w-full pl-11 pr-4 py-2.5 bg-surface border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-sm"
               />
             </div>
 
@@ -1122,7 +1134,7 @@ export default function App() {
                     className={`px-3 py-1 rounded-full text-sm font-medium transition-all ${
                       selectedTags.includes(tag)
                         ? "bg-emerald-600 text-white"
-                        : "bg-white border border-stone-200 text-stone-600 hover:border-emerald-500"
+                        : "bg-surface border border-stone-200 text-stone-600 hover:border-emerald-500"
                     }`}
                   >
                     {tag}
@@ -1132,7 +1144,7 @@ export default function App() {
             )}
           </div>
 
-          <div className="flex items-center gap-2 bg-white border border-stone-200 p-1.5 rounded-2xl shrink-0 self-end md:self-center">
+          <div className="flex items-center gap-2 bg-surface border border-stone-200 p-1.5 rounded-2xl shrink-0 self-end md:self-center">
             <div className="flex items-center gap-1 pr-2 mr-2 border-r border-stone-200">
               <button
                 onClick={() => setSortBy("name")}
@@ -1157,7 +1169,7 @@ export default function App() {
               </button>
               <button
                 onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
-                className="p-2 rounded-xl text-emerald-600 hover:bg-emerald-50 transition-all"
+                className="p-2 rounded-xl text-accent hover:bg-emerald-50 transition-all"
                 title={sortOrder === "asc" ? "Ascending" : "Descending"}
               >
                 {sortOrder === "asc" ? <SortAsc size={18} /> : <SortDesc size={18} />}
@@ -1201,7 +1213,7 @@ export default function App() {
             <p>Loading your gallery...</p>
           </div>
         ) : filteredPhotos.length === 0 ? (
-          <div className="text-center py-20 bg-white rounded-3xl border border-dashed border-stone-200">
+          <div className="text-center py-20 bg-surface rounded-3xl border border-dashed border-stone-200">
             <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-4 text-stone-400">
               <ImageIcon size={32} />
             </div>
@@ -1245,7 +1257,7 @@ export default function App() {
                       {monthPhotos.length > 0 && (
                         <button
                           onClick={() => toggleAll(monthPhotos)}
-                          className="px-3 py-1 rounded-lg text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+                          className="px-3 py-1 rounded-lg text-sm font-medium text-accent hover:bg-emerald-50"
                         >
                           {areAllSelected(monthPhotos) ? "Deselect all" : "Select all"}
                         </button>
@@ -1290,7 +1302,7 @@ export default function App() {
             exit={{ y: 100, opacity: 0 }}
             className="fixed inset-x-2 bottom-4 sm:bottom-8 z-40 flex justify-center pointer-events-none"
           >
-            <div className="bg-stone-900 text-white px-4 sm:px-6 py-3 sm:py-4 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border border-white/10 backdrop-blur-xl pointer-events-auto">
+            <div className="bg-ink text-white px-4 sm:px-6 py-3 sm:py-4 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border border-white/10 backdrop-blur-xl pointer-events-auto">
               <div className="flex items-center gap-3 lg:pr-6 lg:border-r border-white/10">
                 <button
                   onClick={() => toggleAll(selectablePhotos)}
@@ -1331,7 +1343,7 @@ export default function App() {
                   <button
                     onClick={handleIndividualDownload}
                     disabled={selectedPhotoIds.length === 0 || zipping}
-                    className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                    className="flex items-center gap-2 bg-white/15 hover:bg-white/25 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
                     title="Download files individually" aria-label="Download files individually"
                   >
                     <Files size={18} />
@@ -1340,7 +1352,7 @@ export default function App() {
                   <button
                     onClick={() => setAlbumPickerIds(selectedPhotoIds)}
                     disabled={selectedPhotoIds.length === 0 || zipping}
-                    className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                    className="flex items-center gap-2 bg-white/15 hover:bg-white/25 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
                     title="Choose albums for selected items" aria-label="Choose albums for selected items"
                   >
                     <BookImage size={18} />
@@ -1349,7 +1361,7 @@ export default function App() {
                   <button
                     onClick={() => setShowBatchTagModal(true)}
                     disabled={selectedPhotoIds.length === 0 || zipping}
-                    className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                    className="flex items-center gap-2 bg-white/15 hover:bg-white/25 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
                     title="Tag selected items" aria-label="Tag selected items"
                   >
                     <Tag size={18} />
@@ -1407,20 +1419,20 @@ export default function App() {
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white dark:bg-stone-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-stone-200 dark:border-stone-800"
+              className="bg-surface rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-stone-200"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="w-12 h-12 bg-red-100 dark:bg-red-900/30 rounded-2xl flex items-center justify-center mb-4">
-                <Trash2 className="text-red-600 dark:text-red-400" size={24} />
+              <div className="w-12 h-12 bg-red-100 rounded-2xl flex items-center justify-center mb-4">
+                <Trash2 className="text-danger" size={24} />
               </div>
-              <h3 className="text-xl font-bold text-stone-900 dark:text-stone-100 mb-2">Delete Media?</h3>
-              <p className="text-stone-500 dark:text-stone-400 mb-6">
+              <h3 className="text-xl font-bold text-stone-900 mb-2">Delete Media?</h3>
+              <p className="text-stone-500 mb-6">
                 It will move to the trash, where you can restore it for 30 days.
               </p>
               <div className="flex gap-3">
                 <button
                   onClick={() => setPhotoToDelete(null)}
-                  className="flex-1 px-4 py-2 bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700 rounded-xl font-medium transition-colors"
+                  className="flex-1 px-4 py-2 bg-stone-100 text-stone-600 hover:bg-stone-200 rounded-xl font-medium transition-colors"
                 >
                   Cancel
                 </button>
@@ -1450,11 +1462,11 @@ export default function App() {
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-stone-200"
+              className="bg-surface rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-stone-200"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="w-12 h-12 bg-red-100 rounded-2xl flex items-center justify-center mb-4">
-                <Trash2 className="text-red-600" size={24} />
+                <Trash2 className="text-danger" size={24} />
               </div>
               <h3 className="text-xl font-bold text-stone-900 mb-2">Delete {selectedPhotoIds.length} Items?</h3>
               <p className="text-stone-500 mb-6">
@@ -1495,14 +1507,14 @@ export default function App() {
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white dark:bg-stone-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-stone-200 dark:border-stone-800"
+              className="bg-surface rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-stone-200"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="w-12 h-12 bg-emerald-100 dark:bg-emerald-900/30 rounded-2xl flex items-center justify-center mb-4">
-                <Tag className="text-emerald-600 dark:text-emerald-400" size={24} />
+              <div className="w-12 h-12 bg-emerald-100 rounded-2xl flex items-center justify-center mb-4">
+                <Tag className="text-accent" size={24} />
               </div>
-              <h3 className="text-xl font-bold text-stone-900 dark:text-stone-100 mb-2">Tag {selectedPhotoIds.length} Items</h3>
-              <p className="text-stone-500 dark:text-stone-400 mb-4 text-sm">
+              <h3 className="text-xl font-bold text-stone-900 mb-2">Tag {selectedPhotoIds.length} Items</h3>
+              <p className="text-stone-500 mb-4 text-sm">
                 Enter tags separated by commas to apply to all selected items.
               </p>
               <input
@@ -1511,14 +1523,14 @@ export default function App() {
                 value={batchTagsInput}
                 onChange={(e) => setBatchTagsInput(e.target.value)}
                 placeholder="e.g. vacation, family, 2024"
-                className="w-full px-4 py-2.5 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 dark:text-stone-100 mb-6"
+                className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 mb-6"
                 onKeyDown={(e) => e.key === "Enter" && handleBatchTags()}
               />
               <div className="flex gap-3">
                 <button
                   onClick={() => setShowBatchTagModal(false)}
                   disabled={isApplyingBatchTags}
-                  className="flex-1 px-4 py-2 bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700 rounded-xl font-medium transition-colors disabled:opacity-50"
+                  className="flex-1 px-4 py-2 bg-stone-100 text-stone-600 hover:bg-stone-200 rounded-xl font-medium transition-colors disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -1551,11 +1563,11 @@ export default function App() {
             initial={{ y: 100, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 100, opacity: 0 }}
-            className="fixed bottom-8 right-8 z-50 w-80 max-h-[400px] flex flex-col bg-white rounded-3xl shadow-2xl border border-stone-200 overflow-hidden"
+            className="fixed bottom-8 right-8 z-50 w-80 max-h-[400px] flex flex-col bg-surface rounded-3xl shadow-2xl border border-stone-200 overflow-hidden"
           >
             <div className="p-4 border-b border-stone-100 flex items-center justify-between bg-stone-50">
               <h3 className="font-semibold text-stone-900 flex items-center gap-2">
-                <Upload size={18} className="text-emerald-600" />
+                <Upload size={18} className="text-accent" />
                 Uploads
               </h3>
               <div className="flex items-center gap-2">
@@ -1582,13 +1594,13 @@ export default function App() {
                     </p>
                     <div className="shrink-0">
                       {task.status === 'uploading' && (
-                        <span className="text-[10px] font-bold text-emerald-600">{task.progress}%</span>
+                        <span className="text-[10px] font-bold text-accent">{task.progress}%</span>
                       )}
                       {task.status === 'completed' && (
-                        <CheckCircle2 size={16} className="text-emerald-600" />
+                        <CheckCircle2 size={16} className="text-accent" />
                       )}
                       {task.status === 'error' && (
-                        <AlertCircle size={16} className="text-red-500" />
+                        <AlertCircle size={16} className="text-danger" />
                       )}
                     </div>
                   </div>
@@ -1605,7 +1617,7 @@ export default function App() {
                     <p className="text-[10px] text-stone-500 font-medium truncate">{task.note}</p>
                   )}
                   {task.error && (
-                    <p className="text-[10px] text-red-500 font-medium truncate">
+                    <p className="text-[10px] text-danger font-medium truncate">
                       {task.error}
                     </p>
                   )}
