@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "motion/react";
 import JSZip from "jszip";
 import { v4 as uuidv4 } from "uuid";
 import PhotoCard from "./PhotoCard";
+import TrashModal from "./TrashModal";
 
 // IndexedDB helpers for persisting directory handles
 const DB_NAME = "PhotoSyncDB";
@@ -59,6 +60,7 @@ export interface Photo {
   uploadDate: string;
   type?: "image" | "video";
   folderId?: string | null;
+  deletedAt?: string | null;
 }
 
 interface UploadTask {
@@ -105,6 +107,7 @@ export default function App() {
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [showMoveToFolderModal, setShowMoveToFolderModal] = useState(false);
   const [isMovingPhotos, setIsMovingPhotos] = useState(false);
+  const [showTrash, setShowTrash] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -1010,6 +1013,14 @@ export default function App() {
             <Plus size={16} />
             New Folder
           </button>
+
+          <button
+            onClick={() => setShowTrash(true)}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-white border border-stone-200 text-stone-600 hover:border-stone-900 transition-all shrink-0"
+          >
+            <Trash2 size={16} />
+            Trash
+          </button>
         </div>
 
         {/* Search and Filters */}
@@ -1322,6 +1333,8 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {showTrash && <TrashModal onClose={() => setShowTrash(false)} onRestored={fetchPhotos} />}
+
       {/* Delete Confirmation Modal */}
       <AnimatePresence>
         {photoToDelete && (
@@ -1344,7 +1357,7 @@ export default function App() {
               </div>
               <h3 className="text-xl font-bold text-stone-900 dark:text-stone-100 mb-2">Delete Media?</h3>
               <p className="text-stone-500 dark:text-stone-400 mb-6">
-                Are you sure you want to delete this file? This action cannot be undone.
+                It will move to the trash, where you can restore it for 30 days.
               </p>
               <div className="flex gap-3">
                 <button
@@ -1387,7 +1400,7 @@ export default function App() {
               </div>
               <h3 className="text-xl font-bold text-stone-900 mb-2">Delete {selectedPhotoIds.length} Items?</h3>
               <p className="text-stone-500 mb-6">
-                Are you sure you want to delete these {selectedPhotoIds.length} files? This action cannot be undone.
+                They will move to the trash, where you can restore them for 30 days.
               </p>
               <div className="flex gap-3">
                 <button

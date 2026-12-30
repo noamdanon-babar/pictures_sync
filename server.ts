@@ -69,6 +69,7 @@ interface Photo {
   uploadDate: string;
   type?: "image" | "video";
   folderId?: string | null;
+  deletedAt?: string | null; // set while the photo is in the trash
 }
 
 interface Folder {
@@ -82,21 +83,80 @@ interface Data {
   folders: Folder[];
 }
 
+const TRASH_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB) || 4096;
+
+// Uploads in progress carry this suffix so a folder scan does not import half a file
+const PARTIAL_SUFFIX = ".part";
+
+const readData = (): Data => JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
+const writeData = (data: Data) => fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+
+/** Permanently removes the trashed photos that match, with their files. Returns how many were removed. */
+function purgeTrash(matches: (photo: Photo) => boolean): number {
+  const data = readData();
+  const remaining = data.photos.filter((photo) => {
+    if (!photo.deletedAt || !matches(photo)) return true;
+    try {
+      fs.rmSync(path.join(config.uploadsDir, photo.filename), { force: true });
+      return false;
+    } catch (e) {
+      // Keep the record, otherwise the next scan would import the file again
+      console.error(`Failed to delete file ${photo.filename}`, e);
+      return true;
+    }
+  });
+
+  const removed = data.photos.length - remaining.length;
+  if (removed > 0) writeData({ ...data, photos: remaining });
+  return removed;
+}
+
+function purgeExpiredTrash() {
+  try {
+    const cutoff = Date.now() - TRASH_DAYS * DAY_MS;
+    const removed = purgeTrash((photo) => new Date(photo.deletedAt!).getTime() < cutoff);
+    if (removed > 0) console.log(`[PhotoSync] Removed ${removed} expired item(s) from the trash`);
+  } catch (e) {
+    console.error("Failed to clean up the trash", e);
+  }
+}
+
+/** Removes partial uploads left behind if the server stopped mid-upload. Run only at startup. */
+function removePartialUploads() {
+  try {
+    for (const file of fs.readdirSync(config.uploadsDir)) {
+      if (/^\d+-[0-9a-f-]{36}-.*\.part$/.test(file)) {
+        fs.rmSync(path.join(config.uploadsDir, file), { force: true });
+      }
+    }
+  } catch (e) {
+    console.error("Failed to remove partial uploads", e);
+  }
+}
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, config.uploadsDir);
   },
   filename: (req, file, cb) => {
-    const timestamp = Date.now();
-    const sanitizedName = file.originalname.replace(/[^a-z0-9.]/gi, "_").toLowerCase();
-    cb(null, `${timestamp}-${sanitizedName}`);
+    // The UUID keeps simultaneous uploads with the same name from overwriting each other
+    const sanitizedName = file.originalname.replace(/[^a-z0-9.]/gi, "_").toLowerCase().slice(-100);
+    const filename = `${Date.now()}-${uuidv4()}-${sanitizedName}${PARTIAL_SUFFIX}`;
+    const partialPath = path.join(config.uploadsDir, filename);
+    req.once("close", () => {
+      // The client disconnected mid-upload
+      if (!req.complete) fs.rm(partialPath, { force: true }, () => {});
+    });
+    cb(null, filename);
   },
 });
 
 const upload = multer({ 
   storage,
   limits: {
-    fileSize: 50 * 1024 * 1024 // 50MB limit
+    fileSize: MAX_UPLOAD_MB * 1024 * 1024
   }
 });
 
@@ -237,7 +297,36 @@ async function startServer() {
 
   app.get("/api/photos", (req, res) => {
     const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-    res.json(data.photos);
+    res.json(data.photos.filter((photo) => !photo.deletedAt));
+  });
+
+  app.get("/api/trash", (req, res) => {
+    const photos = readData().photos
+      .filter((photo) => photo.deletedAt)
+      .sort((a, b) => b.deletedAt!.localeCompare(a.deletedAt!));
+    res.json({ photos, retentionDays: TRASH_DAYS });
+  });
+
+  app.post("/api/trash/restore", (req, res) => {
+    const { ids } = req.body;
+    if (!Array.isArray(ids)) return res.status(400).json({ error: "IDs must be an array" });
+
+    const data = readData();
+    let restoredCount = 0;
+    for (const photo of data.photos) {
+      if (photo.deletedAt && ids.includes(photo.id)) {
+        delete photo.deletedAt;
+        restoredCount++;
+      }
+    }
+    writeData(data);
+    res.json({ success: true, restoredCount });
+  });
+
+  app.post("/api/trash/delete", (req, res) => {
+    const { ids } = req.body;
+    if (!Array.isArray(ids)) return res.status(400).json({ error: "IDs must be an array" });
+    res.json({ success: true, deletedCount: purgeTrash((photo) => ids.includes(photo.id)) });
   });
 
   app.get("/api/folders", (req, res) => {
@@ -315,11 +404,14 @@ async function startServer() {
       return res.status(400).json({ error: "No file uploaded" });
     }
 
+    const filename = req.file.filename.slice(0, -PARTIAL_SUFFIX.length);
+    fs.renameSync(req.file.path, path.join(req.file.destination, filename));
+
     const { folderId } = req.body;
     const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
     const newPhoto: Photo = {
       id: uuidv4(),
-      filename: req.file.filename,
+      filename,
       originalName: req.file.originalname,
       tags: [],
       uploadDate: new Date().toISOString(),
@@ -386,15 +478,9 @@ async function startServer() {
       return res.status(404).json({ error: "Photo not found" });
     }
 
-    const photo = data.photos[photoIndex];
-    const filePath = path.join(config.uploadsDir, photo.filename);
-
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-
-    data.photos.splice(photoIndex, 1);
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+    // Moves to the trash; the file stays on disk until the trash is emptied or expires
+    data.photos[photoIndex].deletedAt = new Date().toISOString();
+    writeData(data);
 
     res.json({ success: true });
   });
@@ -406,28 +492,18 @@ async function startServer() {
     }
 
     const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-    const initialCount = data.photos.length;
-    
-    const photosToDelete = data.photos.filter(p => ids.includes(p.id));
-    
-    for (const photo of photosToDelete) {
-      const filePath = path.join(config.uploadsDir, photo.filename);
-      if (fs.existsSync(filePath)) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch (e) {
-          console.error(`Failed to delete file ${filePath}`, e);
-        }
+    const deletedAt = new Date().toISOString();
+    let deletedCount = 0;
+
+    for (const photo of data.photos) {
+      if (!photo.deletedAt && ids.includes(photo.id)) {
+        photo.deletedAt = deletedAt;
+        deletedCount++;
       }
     }
+    writeData(data);
 
-    data.photos = data.photos.filter(p => !ids.includes(p.id));
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-
-    res.json({ 
-      success: true, 
-      deletedCount: initialCount - data.photos.length 
-    });
+    res.json({ success: true, deletedCount });
   });
 
   app.post("/api/photos/batch-tags", (req, res) => {
@@ -461,6 +537,9 @@ async function startServer() {
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
     console.error("[Server Error]:", err);
     if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return res.status(413).json({ error: `File is larger than the ${MAX_UPLOAD_MB} MB limit` });
+      }
       return res.status(400).json({ error: `Upload error: ${err.message}` });
     }
     res.status(500).json({ error: "Internal server error during upload" });
@@ -482,9 +561,15 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, BIND_HOST, () => {
+  removePartialUploads();
+  purgeExpiredTrash();
+  setInterval(purgeExpiredTrash, DAY_MS);
+
+  const server = app.listen(PORT, BIND_HOST, () => {
     console.log(`Server running on http://${BIND_HOST}:${PORT}`);
   });
+  // Node's default of 5 minutes would cut off large videos on slow Wi-Fi
+  server.requestTimeout = 2 * 60 * 60 * 1000;
 }
 
 startServer();

@@ -11,6 +11,7 @@ services:
     environment:
       APP_USER: ${APP_USER:-admin}
       APP_PASSWORD: ${APP_PASSWORD:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-4096}
     volumes:
       # Photos and videos
       - type: bind
