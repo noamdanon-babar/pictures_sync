@@ -8,3 +8,4 @@ coverage/
 !.env.example
 storage/
 /data.json
+/config.json
