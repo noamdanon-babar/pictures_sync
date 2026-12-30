@@ -2,6 +2,8 @@ import React, { useState, useEffect } from "react";
 import { Tag, Loader2, Download, Maximize2, Check, FolderCheck, Trash2, X, Plus, Edit2, MoreVertical } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Photo } from "./App";
+import LazyVideo from "./LazyVideo";
+import { photoDate } from "./photoDate";
 
 interface PhotoCardProps {
   photo: Photo;
@@ -135,14 +137,12 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
         className={`${viewMode === "list" ? "w-20 h-full" : "aspect-square"} relative overflow-hidden bg-stone-100 shrink-0`}
       >
         {isVideo(photo.filename) ? (
-          <video
-            src={`/uploads/${photo.filename}`}
-            className="w-full h-full object-cover"
-            preload="metadata"
-          />
+          <LazyVideo src={`/uploads/${photo.filename}`} className="w-full h-full object-cover" />
         ) : (
           <img
-            src={`/uploads/${photo.filename}`}
+            src={`/thumbs/${photo.id}`}
+            loading="lazy"
+            decoding="async"
             alt={photo.originalName}
             className={`w-full h-full object-cover transition-transform duration-500 ${!isBatchMode && "group-hover:scale-110"}`}
             referrerPolicy="no-referrer"
@@ -236,7 +236,7 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
         </div>
         
         <p className={`${viewMode === "list" ? "mt-1" : "mt-2"} text-[10px] text-stone-400 uppercase tracking-wider font-medium`}>
-          {new Date(photo.uploadDate).toLocaleDateString()}
+          {photoDate(photo).toLocaleDateString()}
         </p>
       </div>
 

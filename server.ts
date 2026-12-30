@@ -5,6 +5,7 @@ import fs from "fs";
 import { createHash, timingSafeEqual } from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { fileURLToPath } from "url";
+import { ensureThumbnail, readTakenAt } from "./media.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,6 +13,7 @@ const __dirname = path.dirname(__filename);
 const STORAGE_DIR = path.join(process.cwd(), "storage");
 const CONFIG_FILE = path.join(STORAGE_DIR, "config.json");
 const DATA_FILE = path.join(STORAGE_DIR, "data.json");
+const THUMBS_DIR = path.join(STORAGE_DIR, "thumbs"); // can be deleted at any time; rebuilt on demand
 
 // Local-only by default. Login is required only when APP_PASSWORD is set.
 const BIND_HOST = process.env.BIND_HOST || "127.0.0.1";
@@ -69,6 +71,7 @@ interface Photo {
   uploadDate: string;
   type?: "image" | "video";
   folderId?: string | null;
+  takenAt?: string | null; // capture date; null when the file has none, missing when not read yet
   deletedAt?: string | null; // set while the photo is in the trash
 }
 
@@ -93,6 +96,50 @@ const PARTIAL_SUFFIX = ".part";
 const readData = (): Data => JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
 const writeData = (data: Data) => fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
 
+/** Passes errors from async routes to Express, which would otherwise crash the server */
+const asyncRoute = (handler: (req: express.Request, res: express.Response) => Promise<unknown>): express.RequestHandler =>
+  (req, res, next) => { handler(req, res).catch(next); };
+
+const thumbPath = (photo: Photo) => path.join(THUMBS_DIR, `${photo.id}.webp`);
+
+let readingDates = false;
+
+/** Reads capture dates for photos that were added before this existed, or by a folder scan. */
+async function readMissingDates() {
+  if (readingDates) return;
+  readingDates = true;
+  try {
+    const skipped = new Set<string>(); // files that are missing right now, e.g. an unmounted disk
+    while (true) {
+      const batch = readData().photos
+        .filter((photo) => photo.takenAt === undefined && !skipped.has(photo.id))
+        .slice(0, 100);
+      if (batch.length === 0) break;
+
+      const dates = new Map<string, string | null>();
+      for (const photo of batch) {
+        const file = path.join(config.uploadsDir, photo.filename);
+        if (fs.existsSync(file)) {
+          dates.set(photo.id, await readTakenAt(file, photo.type || "image"));
+        } else {
+          skipped.add(photo.id);
+        }
+      }
+
+      // Read again: requests may have changed the data in the meantime
+      const data = readData();
+      for (const photo of data.photos) {
+        if (dates.has(photo.id)) photo.takenAt = dates.get(photo.id);
+      }
+      writeData(data);
+    }
+  } catch (e) {
+    console.error("Failed to read capture dates", e);
+  } finally {
+    readingDates = false;
+  }
+}
+
 /** Permanently removes the trashed photos that match, with their files. Returns how many were removed. */
 function purgeTrash(matches: (photo: Photo) => boolean): number {
   const data = readData();
@@ -100,6 +147,7 @@ function purgeTrash(matches: (photo: Photo) => boolean): number {
     if (!photo.deletedAt || !matches(photo)) return true;
     try {
       fs.rmSync(path.join(config.uploadsDir, photo.filename), { force: true });
+      fs.rmSync(thumbPath(photo), { force: true });
       return false;
     } catch (e) {
       // Keep the record, otherwise the next scan would import the file again
@@ -217,7 +265,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/scan", (req, res) => {
+  app.post("/api/scan", async (req, res) => {
     try {
       const { folderId } = req.body;
       if (!fs.existsSync(config.uploadsDir)) {
@@ -260,6 +308,7 @@ async function startServer() {
       if (newPhotos.length > 0) {
         data.photos.push(...newPhotos);
         fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+        await readMissingDates();
       }
 
       res.json({ 
@@ -399,13 +448,17 @@ async function startServer() {
     res.json({ success: true, updatedCount });
   });
 
-  app.post("/api/upload", upload.single("photo"), (req, res) => {
+  app.post("/api/upload", upload.single("photo"), asyncRoute(async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ error: "No file uploaded" });
     }
 
     const filename = req.file.filename.slice(0, -PARTIAL_SUFFIX.length);
-    fs.renameSync(req.file.path, path.join(req.file.destination, filename));
+    const filePath = path.join(req.file.destination, filename);
+    fs.renameSync(req.file.path, filePath);
+
+    const type = req.file.mimetype.startsWith("video/") ? "video" : "image";
+    const takenAt = await readTakenAt(filePath, type);
 
     const { folderId } = req.body;
     const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
@@ -415,8 +468,9 @@ async function startServer() {
       originalName: req.file.originalname,
       tags: [],
       uploadDate: new Date().toISOString(),
-      type: req.file.mimetype.startsWith("video/") ? "video" : "image",
+      type,
       folderId: folderId || null,
+      takenAt,
     };
 
     data.photos.push(newPhoto);
@@ -425,7 +479,8 @@ async function startServer() {
     console.log(`[PhotoSync] Saved: ${newPhoto.originalName} -> ${path.join(config.uploadsDir, newPhoto.filename)}`);
 
     res.json(newPhoto);
-  });
+    if (type === "image") ensureThumbnail(filePath, thumbPath(newPhoto));
+  }));
 
   app.patch("/api/photos/:id/tags", (req, res) => {
     const { id } = req.params;
@@ -528,6 +583,18 @@ async function startServer() {
     res.json({ success: true, updatedCount });
   });
 
+  app.get("/thumbs/:id", asyncRoute(async (req, res) => {
+    const photo = readData().photos.find((p) => p.id === req.params.id);
+    if (!photo) return res.status(404).end();
+
+    const target = thumbPath(photo);
+    if (await ensureThumbnail(path.join(config.uploadsDir, photo.filename), target)) {
+      res.sendFile(target, { maxAge: "30d", immutable: true });
+    } else {
+      res.redirect(`/uploads/${encodeURIComponent(photo.filename)}`);
+    }
+  }));
+
   // Serve uploaded files
   app.use("/uploads", (req, res, next) => {
     express.static(config.uploadsDir)(req, res, next);
@@ -567,6 +634,7 @@ async function startServer() {
 
   const server = app.listen(PORT, BIND_HOST, () => {
     console.log(`Server running on http://${BIND_HOST}:${PORT}`);
+    readMissingDates();
   });
   // Node's default of 5 minutes would cut off large videos on slow Wi-Fi
   server.requestTimeout = 2 * 60 * 60 * 1000;

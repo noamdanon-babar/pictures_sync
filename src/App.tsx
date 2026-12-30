@@ -5,6 +5,7 @@ import JSZip from "jszip";
 import { v4 as uuidv4 } from "uuid";
 import PhotoCard from "./PhotoCard";
 import TrashModal from "./TrashModal";
+import { monthKey, monthLabel, photoDate } from "./photoDate";
 
 // IndexedDB helpers for persisting directory handles
 const DB_NAME = "PhotoSyncDB";
@@ -60,6 +61,7 @@ export interface Photo {
   uploadDate: string;
   type?: "image" | "video";
   folderId?: string | null;
+  takenAt?: string | null;
   deletedAt?: string | null;
 }
 
@@ -601,7 +603,7 @@ export default function App() {
     if (sortBy === "name") {
       comparison = a.originalName.localeCompare(b.originalName);
     } else if (sortBy === "date") {
-      comparison = new Date(a.uploadDate).getTime() - new Date(b.uploadDate).getTime();
+      comparison = photoDate(a).getTime() - photoDate(b).getTime();
     } else if (sortBy === "tag") {
       const tagA = a.tags[0] || "";
       const tagB = b.tags[0] || "";
@@ -1145,25 +1147,38 @@ export default function App() {
               : "grid-cols-1"
           }`}>
             <AnimatePresence mode="popLayout">
-              {filteredPhotos.map((photo) => (
-                <PhotoCard
-                  key={photo.id}
-                  photo={photo}
-                  viewMode={gridSize}
-                  onDelete={() => setPhotoToDelete(photo.id)}
-                  onUpdateTags={(tags) => handleUpdateTags(photo.id, tags)}
-                  onRename={(newName) => handleRename(photo.id, newName)}
-                  onView={() => setSelectedPhoto(photo)}
-                  onMove={() => { setSelectedPhotoIds([photo.id]); setShowMoveToFolderModal(true); }}
-                  isSelected={selectedPhotoIds.includes(photo.id)}
-                  onSelect={() => togglePhotoSelection(photo.id)}
-                  isBatchMode={isBatchMode}
-                  directoryHandle={directoryHandle}
-                  dirPermissionStatus={dirPermissionStatus}
-                  requestDirPermission={requestDirPermission}
-                  saveFileToDirectory={saveFileToDirectory}
-                />
-              ))}
+              {filteredPhotos.flatMap((photo, index) => {
+                const startsMonth = sortBy === "date" &&
+                  (index === 0 || monthKey(photo) !== monthKey(filteredPhotos[index - 1]));
+                return [
+                  startsMonth && (
+                    <motion.h2
+                      layout
+                      key={`month-${monthKey(photo)}`}
+                      className="col-span-full text-lg font-semibold text-stone-900 -mb-2"
+                    >
+                      {monthLabel(photo)}
+                    </motion.h2>
+                  ),
+                  <PhotoCard
+                    key={photo.id}
+                    photo={photo}
+                    viewMode={gridSize}
+                    onDelete={() => setPhotoToDelete(photo.id)}
+                    onUpdateTags={(tags) => handleUpdateTags(photo.id, tags)}
+                    onRename={(newName) => handleRename(photo.id, newName)}
+                    onView={() => setSelectedPhoto(photo)}
+                    onMove={() => { setSelectedPhotoIds([photo.id]); setShowMoveToFolderModal(true); }}
+                    isSelected={selectedPhotoIds.includes(photo.id)}
+                    onSelect={() => togglePhotoSelection(photo.id)}
+                    isBatchMode={isBatchMode}
+                    directoryHandle={directoryHandle}
+                    dirPermissionStatus={dirPermissionStatus}
+                    requestDirPermission={requestDirPermission}
+                    saveFileToDirectory={saveFileToDirectory}
+                  />,
+                ];
+              })}
             </AnimatePresence>
           </div>
         )}

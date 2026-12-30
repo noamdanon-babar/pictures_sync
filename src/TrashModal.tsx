@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Loader2, RotateCcw, Trash2, X } from "lucide-react";
 import { Photo } from "./App";
+import LazyVideo from "./LazyVideo";
 
 interface TrashModalProps {
   onClose: () => void;
@@ -92,9 +93,9 @@ export default function TrashModal({ onClose, onRestored }: TrashModalProps) {
               {photos.map((photo) => (
                 <li key={photo.id} className="flex items-center gap-3 py-2">
                   {photo.type === "video" ? (
-                    <video src={`/uploads/${photo.filename}`} preload="metadata" muted className="w-14 h-14 rounded-lg object-cover bg-stone-100 shrink-0" />
+                    <LazyVideo src={`/uploads/${photo.filename}`} className="w-14 h-14 rounded-lg object-cover bg-stone-100 shrink-0" />
                   ) : (
-                    <img src={`/uploads/${photo.filename}`} alt="" loading="lazy" className="w-14 h-14 rounded-lg object-cover bg-stone-100 shrink-0" />
+                    <img src={`/thumbs/${photo.id}`} alt="" loading="lazy" className="w-14 h-14 rounded-lg object-cover bg-stone-100 shrink-0" />
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-stone-900 truncate">{photo.originalName}</p>
