@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Tag, Loader2, Download, Maximize2, Check, FolderCheck, Trash2, X, Plus, Edit2, MoreVertical } from "lucide-react";
+import { Tag, Loader2, Download, Maximize2, Check, BookImage, Trash2, X, Plus, Edit2, MoreVertical } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Photo } from "./App";
 import VideoThumb from "./VideoThumb";
@@ -12,7 +12,7 @@ interface PhotoCardProps {
   onUpdateTags: (tags: string[]) => void | Promise<void>;
   onRename: (newName: string) => void | Promise<void>;
   onView: () => void;
-  onMove: () => void;
+  onAlbums: () => void;
   isSelected: boolean;
   onSelect: () => void;
   isBatchMode: boolean;
@@ -22,7 +22,7 @@ interface PhotoCardProps {
   saveFileToDirectory: (filename: string, blob: Blob) => Promise<boolean>;
 }
 
-export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onRename, onView, onMove, isSelected, onSelect, isBatchMode, directoryHandle, dirPermissionStatus, requestDirPermission, saveFileToDirectory }: PhotoCardProps) {
+export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onRename, onView, onAlbums, isSelected, onSelect, isBatchMode, directoryHandle, dirPermissionStatus, requestDirPermission, saveFileToDirectory }: PhotoCardProps) {
   const [isEditingTags, setIsEditingTags] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
   const [newName, setNewName] = useState(photo.originalName);
@@ -275,9 +275,9 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
               onClick={() => setIsEditingTags(true)} 
             />
             <ContextMenuItem 
-              icon={<FolderCheck size={16} />} 
-              label="Move to Folder" 
-              onClick={onMove} 
+              icon={<BookImage size={16} />} 
+              label="Albums" 
+              onClick={onAlbums} 
             />
             <hr className="my-1 border-stone-100" />
             <ContextMenuItem 

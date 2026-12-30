@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Trash2, X } from "lucide-react";
+import { BookImage, ChevronLeft, ChevronRight, Download, Trash2, X } from "lucide-react";
 import { Photo } from "./App";
 import { photoDate } from "./photoDate";
 
@@ -12,6 +12,7 @@ interface PhotoViewerProps {
   onClose: () => void;
   onRename: (id: string, newName: string) => void;
   onDelete: (id: string) => void;
+  onAlbums: (id: string) => void;
 }
 
 const SWIPE_DISTANCE = 50;
@@ -20,7 +21,7 @@ const VIDEO_CONTROLS_HEIGHT = 90;
 const isVideo = (photo: Photo) => photo.type === "video" || /\.(mov|mp4|webm)$/i.test(photo.filename);
 const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.05;
 
-export default function PhotoViewer({ photos, photo, paused, onChange, onClose, onRename, onDelete }: PhotoViewerProps) {
+export default function PhotoViewer({ photos, photo, paused, onChange, onClose, onRename, onDelete, onAlbums }: PhotoViewerProps) {
   const index = photos.findIndex((p) => p.id === photo.id);
   const previous = index > 0 ? photos[index - 1] : null;
   const next = index >= 0 && index < photos.length - 1 ? photos[index + 1] : null;
@@ -112,6 +113,9 @@ export default function PhotoViewer({ photos, photo, paused, onChange, onClose, 
           </p>
         </div>
         <div className="flex shrink-0">
+          <button onClick={() => onAlbums(photo.id)} aria-label="Albums" title="Albums" className={buttonClass}>
+            <BookImage size={20} />
+          </button>
           <a href={src} download={photo.originalName} aria-label="Download" title="Download" className={buttonClass}>
             <Download size={20} />
           </a>

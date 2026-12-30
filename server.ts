@@ -60,7 +60,7 @@ if (!fs.existsSync(config.uploadsDir)) {
   fs.mkdirSync(config.uploadsDir, { recursive: true });
 }
 if (!fs.existsSync(DATA_FILE)) {
-  fs.writeFileSync(DATA_FILE, JSON.stringify({ photos: [], folders: [] }));
+  fs.writeFileSync(DATA_FILE, JSON.stringify({ photos: [], albums: [] }));
 }
 
 interface Photo {
@@ -70,12 +70,13 @@ interface Photo {
   tags: string[];
   uploadDate: string;
   type?: "image" | "video";
-  folderId?: string | null;
+  albumIds?: string[];
+  hash?: string; // SHA-256 of the file; missing when not read yet
   takenAt?: string | null; // capture date; null when the file has none, missing when not read yet
   deletedAt?: string | null; // set while the photo is in the trash
 }
 
-interface Folder {
+interface Album {
   id: string;
   name: string;
   createdAt: string;
@@ -83,7 +84,7 @@ interface Folder {
 
 interface Data {
   photos: Photo[];
-  folders: Folder[];
+  albums: Album[];
 }
 
 const TRASH_DAYS = 30;
@@ -102,41 +103,62 @@ const asyncRoute = (handler: (req: express.Request, res: express.Response) => Pr
 
 const thumbPath = (photo: Photo) => path.join(THUMBS_DIR, `${photo.id}.webp`);
 
-let readingDates = false;
+/** Folders became albums, so that a photo can be in several. Runs once and keeps a copy of the old data. */
+function migrateFoldersToAlbums() {
+  const data = readData() as any;
+  if (data.albums) return;
+  fs.copyFileSync(DATA_FILE, path.join(STORAGE_DIR, "data.before-albums.json"));
 
-/** Reads capture dates for photos that were added before this existed, or by a folder scan. */
-async function readMissingDates() {
-  if (readingDates) return;
-  readingDates = true;
+  const { folders = [], photos, ...rest } = data;
+  writeData({
+    ...rest,
+    albums: folders,
+    photos: photos.map(({ folderId, ...photo }: any) => ({ ...photo, albumIds: folderId ? [folderId] : [] })),
+  });
+  console.log(`[PhotoSync] Converted ${folders.length} folder(s) to albums`);
+}
+
+async function hashFile(file: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+let readingDetails = false;
+
+/** Reads capture dates and hashes for photos added before these existed, or by a folder scan. */
+async function readMissingDetails() {
+  if (readingDetails) return;
+  readingDetails = true;
   try {
-    const skipped = new Set<string>(); // files that are missing right now, e.g. an unmounted disk
+    const skipped = new Set<string>(); // files that cannot be read right now, e.g. an unmounted disk
     while (true) {
       const batch = readData().photos
-        .filter((photo) => photo.takenAt === undefined && !skipped.has(photo.id))
-        .slice(0, 100);
+        .filter((photo) => (photo.takenAt === undefined || !photo.hash) && !skipped.has(photo.id))
+        .slice(0, 25);
       if (batch.length === 0) break;
 
-      const dates = new Map<string, string | null>();
+      const details = new Map<string, Pick<Photo, "takenAt" | "hash">>();
       for (const photo of batch) {
         const file = path.join(config.uploadsDir, photo.filename);
-        if (fs.existsSync(file)) {
-          dates.set(photo.id, await readTakenAt(file, photo.type || "image"));
-        } else {
+        try {
+          const hash = await hashFile(file);
+          const takenAt = photo.takenAt === undefined ? await readTakenAt(file, photo.type || "image") : photo.takenAt;
+          details.set(photo.id, { hash, takenAt });
+        } catch {
           skipped.add(photo.id);
         }
       }
 
       // Read again: requests may have changed the data in the meantime
       const data = readData();
-      for (const photo of data.photos) {
-        if (dates.has(photo.id)) photo.takenAt = dates.get(photo.id);
-      }
+      for (const photo of data.photos) Object.assign(photo, details.get(photo.id));
       writeData(data);
     }
   } catch (e) {
-    console.error("Failed to read capture dates", e);
+    console.error("Failed to read photo details", e);
   } finally {
-    readingDates = false;
+    readingDetails = false;
   }
 }
 
@@ -267,7 +289,7 @@ async function startServer() {
 
   app.post("/api/scan", async (req, res) => {
     try {
-      const { folderId } = req.body;
+      const { albumId } = req.body;
       if (!fs.existsSync(config.uploadsDir)) {
         return res.status(400).json({ 
           error: `Uploads directory does not exist: ${config.uploadsDir}. Please check your settings.` 
@@ -299,7 +321,7 @@ async function startServer() {
               tags: ["imported"],
               uploadDate: stats.mtime.toISOString(),
               type: isVideo ? "video" : "image",
-              folderId: folderId || null
+              albumIds: albumId ? [albumId] : []
             });
           }
         }
@@ -308,7 +330,7 @@ async function startServer() {
       if (newPhotos.length > 0) {
         data.photos.push(...newPhotos);
         fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-        await readMissingDates();
+        await readMissingDetails();
       }
 
       res.json({ 
@@ -321,27 +343,6 @@ async function startServer() {
       console.error("Failed to scan directory:", error);
       res.status(500).json({ error: "Failed to scan directory. Ensure the server has access to the configured path." });
     }
-  });
-
-  app.post("/api/photos/batch-move", (req, res) => {
-    const { ids, folderId } = req.body;
-    if (!Array.isArray(ids)) {
-      return res.status(400).json({ error: "IDs must be an array" });
-    }
-
-    const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-    let updatedCount = 0;
-
-    data.photos = data.photos.map((photo) => {
-      if (ids.includes(photo.id)) {
-        updatedCount++;
-        return { ...photo, folderId: folderId || null };
-      }
-      return photo;
-    });
-
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-    res.json({ success: true, updatedCount });
   });
 
   app.get("/api/photos", (req, res) => {
@@ -378,74 +379,61 @@ async function startServer() {
     res.json({ success: true, deletedCount: purgeTrash((photo) => ids.includes(photo.id)) });
   });
 
-  app.get("/api/folders", (req, res) => {
-    const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-    res.json(data.folders || []);
+  app.get("/api/albums", (req, res) => {
+    res.json(readData().albums);
   });
 
-  app.post("/api/folders", (req, res) => {
+  app.post("/api/albums", (req, res) => {
     const { name } = req.body;
-    if (!name) return res.status(400).json({ error: "Folder name is required" });
+    if (!name) return res.status(400).json({ error: "Album name is required" });
 
-    const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-    if (!data.folders) data.folders = [];
-
-    const newFolder: Folder = {
-      id: uuidv4(),
-      name,
-      createdAt: new Date().toISOString()
-    };
-
-    data.folders.push(newFolder);
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-    res.json(newFolder);
+    const data = readData();
+    const album: Album = { id: uuidv4(), name, createdAt: new Date().toISOString() };
+    data.albums.push(album);
+    writeData(data);
+    res.json(album);
   });
 
-  app.patch("/api/folders/:id", (req, res) => {
-    const { id } = req.params;
+  app.patch("/api/albums/:id", (req, res) => {
     const { name } = req.body;
-    if (!name) return res.status(400).json({ error: "Folder name is required" });
+    if (!name) return res.status(400).json({ error: "Album name is required" });
 
-    const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-    const folderIndex = data.folders.findIndex(f => f.id === id);
-    if (folderIndex === -1) return res.status(404).json({ error: "Folder not found" });
+    const data = readData();
+    const album = data.albums.find((a) => a.id === req.params.id);
+    if (!album) return res.status(404).json({ error: "Album not found" });
 
-    data.folders[folderIndex].name = name;
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-    res.json(data.folders[folderIndex]);
+    album.name = name;
+    writeData(data);
+    res.json(album);
   });
 
-  app.delete("/api/folders/:id", (req, res) => {
+  // Deletes only the album; its photos stay in the gallery
+  app.delete("/api/albums/:id", (req, res) => {
     const { id } = req.params;
-    const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-    
-    // Remove folder
-    data.folders = data.folders.filter(f => f.id !== id);
-    
-    // Move photos in this folder to root
-    data.photos = data.photos.map(p => p.folderId === id ? { ...p, folderId: null } : p);
-    
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+    const data = readData();
+    data.albums = data.albums.filter((a) => a.id !== id);
+    for (const photo of data.photos) photo.albumIds = photo.albumIds?.filter((a) => a !== id);
+    writeData(data);
     res.json({ success: true });
   });
 
-  app.post("/api/photos/batch-move", (req, res) => {
-    const { ids, folderId } = req.body;
-    if (!Array.isArray(ids)) return res.status(400).json({ error: "IDs must be an array" });
+  // Adds photos to the album, or removes them when include is false
+  app.post("/api/albums/:id/photos", (req, res) => {
+    const { id } = req.params;
+    const { ids, include } = req.body;
+    if (!Array.isArray(ids) || typeof include !== "boolean") {
+      return res.status(400).json({ error: "Expected ids and include" });
+    }
 
-    const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-    let updatedCount = 0;
-
-    data.photos = data.photos.map(photo => {
-      if (ids.includes(photo.id)) {
-        updatedCount++;
-        return { ...photo, folderId: folderId || null };
-      }
-      return photo;
-    });
-
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-    res.json({ success: true, updatedCount });
+    const data = readData();
+    if (!data.albums.some((a) => a.id === id)) return res.status(404).json({ error: "Album not found" });
+    for (const photo of data.photos) {
+      if (!ids.includes(photo.id)) continue;
+      const others = (photo.albumIds || []).filter((a) => a !== id);
+      photo.albumIds = include ? [...others, id] : others;
+    }
+    writeData(data);
+    res.json({ success: true });
   });
 
   app.post("/api/upload", upload.single("photo"), asyncRoute(async (req, res) => {
@@ -453,15 +441,33 @@ async function startServer() {
       return res.status(400).json({ error: "No file uploaded" });
     }
 
+    // The file keeps its partial name until it is recorded, so that a scan cannot import it first
+    const partialPath = req.file.path;
+    const type = req.file.mimetype.startsWith("video/") ? "video" : "image";
+    const hash = await hashFile(partialPath);
+    const takenAt = await readTakenAt(partialPath, type);
+    const { albumId } = req.body;
+
+    const data = readData();
+    const existing = data.photos.find(
+      (photo) => photo.hash === hash && fs.existsSync(path.join(config.uploadsDir, photo.filename)),
+    );
+    if (existing) {
+      // Uploading a photo that is in the trash brings it back
+      const restored = Boolean(existing.deletedAt);
+      delete existing.deletedAt;
+      if (albumId && !existing.albumIds?.includes(albumId)) {
+        existing.albumIds = [...(existing.albumIds || []), albumId];
+      }
+      writeData(data);
+      fs.rmSync(partialPath, { force: true });
+      return res.json({ ...existing, duplicate: true, restored });
+    }
+
     const filename = req.file.filename.slice(0, -PARTIAL_SUFFIX.length);
     const filePath = path.join(req.file.destination, filename);
-    fs.renameSync(req.file.path, filePath);
+    fs.renameSync(partialPath, filePath);
 
-    const type = req.file.mimetype.startsWith("video/") ? "video" : "image";
-    const takenAt = await readTakenAt(filePath, type);
-
-    const { folderId } = req.body;
-    const data: Data = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
     const newPhoto: Photo = {
       id: uuidv4(),
       filename,
@@ -469,14 +475,15 @@ async function startServer() {
       tags: [],
       uploadDate: new Date().toISOString(),
       type,
-      folderId: folderId || null,
+      albumIds: albumId ? [albumId] : [],
       takenAt,
+      hash,
     };
 
     data.photos.push(newPhoto);
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+    writeData(data);
 
-    console.log(`[PhotoSync] Saved: ${newPhoto.originalName} -> ${path.join(config.uploadsDir, newPhoto.filename)}`);
+    console.log(`[PhotoSync] Saved: ${newPhoto.originalName} -> ${filePath}`);
 
     res.json(newPhoto);
     ensureThumbnail(filePath, thumbPath(newPhoto), type);
@@ -632,13 +639,14 @@ async function startServer() {
     });
   }
 
+  migrateFoldersToAlbums();
   removePartialUploads();
   purgeExpiredTrash();
   setInterval(purgeExpiredTrash, DAY_MS);
 
   const server = app.listen(PORT, BIND_HOST, () => {
     console.log(`Server running on http://${BIND_HOST}:${PORT}`);
-    readMissingDates();
+    readMissingDetails();
   });
   // Node's default of 5 minutes would cut off large videos on slow Wi-Fi
   server.requestTimeout = 2 * 60 * 60 * 1000;

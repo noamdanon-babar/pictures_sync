@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Upload, Tag, Trash2, Plus, X, Search, Image as ImageIcon, Loader2, Info, Download, Maximize2, CheckSquare, Square, Check, LayoutGrid, Grid3X3, Grid2X2, Files, Settings, Folder, FolderCheck, List, ArrowUpDown, ArrowUpAZ, ArrowDownAZ, Calendar, Hash, SortAsc, SortDesc, CheckCircle2, AlertCircle } from "lucide-react";
+import { Upload, Tag, Trash2, Plus, X, Search, Image as ImageIcon, Loader2, Info, Download, Maximize2, CheckSquare, Square, Check, LayoutGrid, Grid3X3, Grid2X2, Files, Settings, Folder, List, BookImage, Edit2, ArrowUpDown, ArrowUpAZ, ArrowDownAZ, Calendar, Hash, SortAsc, SortDesc, CheckCircle2, AlertCircle } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import JSZip from "jszip";
 import { v4 as uuidv4 } from "uuid";
+import AlbumPicker from "./AlbumPicker";
 import PhotoCard from "./PhotoCard";
 import PhotoViewer from "./PhotoViewer";
 import TrashModal from "./TrashModal";
@@ -48,7 +49,7 @@ async function loadHandle(): Promise<FileSystemDirectoryHandle | null> {
   });
 }
 
-interface Folder {
+export interface Album {
   id: string;
   name: string;
   createdAt: string;
@@ -61,7 +62,7 @@ export interface Photo {
   tags: string[];
   uploadDate: string;
   type?: "image" | "video";
-  folderId?: string | null;
+  albumIds?: string[];
   takenAt?: string | null;
   deletedAt?: string | null;
 }
@@ -72,6 +73,7 @@ interface UploadTask {
   progress: number;
   status: 'uploading' | 'completed' | 'error';
   error?: string;
+  note?: string;
 }
 
 export default function App() {
@@ -103,30 +105,27 @@ export default function App() {
   const [newUploadsDir, setNewUploadsDir] = useState("");
   const [isUpdatingUploadsDir, setIsUpdatingUploadsDir] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
-  const [folders, setFolders] = useState<Folder[]>([]);
-  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
-  const [showNewFolderModal, setShowNewFolderModal] = useState(false);
-  const [newFolderName, setNewFolderName] = useState("");
-  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
-  const [showMoveToFolderModal, setShowMoveToFolderModal] = useState(false);
-  const [isMovingPhotos, setIsMovingPhotos] = useState(false);
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [currentAlbumId, setCurrentAlbumId] = useState<string | null>(null);
+  // Photos whose albums are being chosen
+  const [albumPickerIds, setAlbumPickerIds] = useState<string[] | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetchPhotos();
-    fetchFolders();
+    fetchAlbums();
     fetchConfig();
     initDirectoryHandle();
   }, []);
 
-  const fetchFolders = async () => {
+  const fetchAlbums = async () => {
     try {
-      const response = await fetch("/api/folders");
+      const response = await fetch("/api/albums");
       const data = await response.json();
-      setFolders(data);
+      setAlbums(data);
     } catch (error) {
-      console.error("Failed to fetch folders:", error);
+      console.error("Failed to fetch albums:", error);
     }
   };
 
@@ -283,14 +282,14 @@ export default function App() {
           if (imageExtensions.includes(ext) || videoExtensions.includes(ext)) {
             const formData = new FormData();
             formData.append("photo", file);
-            if (currentFolderId) formData.append("folderId", currentFolderId);
+            if (currentAlbumId) formData.append("albumId", currentAlbumId);
 
             const response = await fetch("/api/upload", {
               method: "POST",
               body: formData,
             });
 
-            if (response.ok) {
+            if (response.ok && !(await response.json()).duplicate) {
               importedCount++;
             }
           }
@@ -329,7 +328,7 @@ export default function App() {
       const response = await fetch("/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folderId: currentFolderId }),
+        body: JSON.stringify({ albumId: currentAlbumId }),
       });
       const data = await response.json();
       if (response.ok) {
@@ -373,8 +372,8 @@ export default function App() {
         const xhr = new XMLHttpRequest();
         const formData = new FormData();
         formData.append("photo", file);
-        if (currentFolderId) {
-          formData.append("folderId", currentFolderId);
+        if (currentAlbumId) {
+          formData.append("albumId", currentAlbumId);
         }
 
         xhr.upload.onprogress = (e) => {
@@ -386,8 +385,10 @@ export default function App() {
 
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) {
-            setUploadTasks(prev => prev.map(t => t.id === task.id ? { ...t, status: 'completed', progress: 100 } : t));
-            resolve(JSON.parse(xhr.responseText));
+            const result = JSON.parse(xhr.responseText);
+            const note = result.restored ? "Restored from the trash" : result.duplicate ? "Already in the gallery" : undefined;
+            setUploadTasks(prev => prev.map(t => t.id === task.id ? { ...t, status: 'completed', progress: 100, note } : t));
+            resolve(result);
           } else {
             let errorMsg = `Upload failed with status ${xhr.status}`;
             try {
@@ -463,78 +464,73 @@ export default function App() {
     }
   };
 
-  const handleMovePhotos = async (folderId: string | null) => {
-    if (selectedPhotoIds.length === 0) return;
-    setIsMovingPhotos(true);
+  const handleSetAlbum = async (albumId: string, include: boolean) => {
     try {
-      const response = await fetch("/api/photos/batch-move", {
+      const response = await fetch(`/api/albums/${albumId}/photos`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: selectedPhotoIds, folderId }),
+        body: JSON.stringify({ ids: albumPickerIds, include }),
       });
-      if (response.ok) {
-        await fetchPhotos();
-        setSelectedPhotoIds([]);
-        setIsBatchMode(false);
-        setShowMoveToFolderModal(false);
-      }
+      if (!response.ok) throw new Error(`Status ${response.status}`);
+      await fetchPhotos();
     } catch (error) {
-      console.error("Failed to move photos:", error);
-    } finally {
-      setIsMovingPhotos(false);
+      console.error("Failed to update album:", error);
+      alert("Could not update the album. Please try again.");
     }
   };
 
-  const handleCreateFolder = async () => {
-    if (!newFolderName.trim()) return;
-    setIsCreatingFolder(true);
+  const closeAlbumPicker = () => {
+    setAlbumPickerIds(null);
+    setSelectedPhotoIds([]);
+    setIsBatchMode(false);
+  };
+
+  const handleCreateAlbum = async (name: string): Promise<Album | null> => {
     try {
-      const response = await fetch("/api/folders", {
+      const response = await fetch("/api/albums", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newFolderName.trim() }),
+        body: JSON.stringify({ name }),
       });
-      if (response.ok) {
-        const newFolder = await response.json();
-        setFolders(prev => [...prev, newFolder]);
-        setNewFolderName("");
-        setShowNewFolderModal(false);
-      }
+      if (!response.ok) throw new Error(`Status ${response.status}`);
+      const album: Album = await response.json();
+      setAlbums(prev => [...prev, album]);
+      return album;
     } catch (error) {
-      console.error("Failed to create folder:", error);
-    } finally {
-      setIsCreatingFolder(false);
+      console.error("Failed to create album:", error);
+      alert("Could not create the album. Please try again.");
+      return null;
     }
   };
 
-  const handleDeleteFolder = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this folder? Photos inside will be moved to the root gallery.")) return;
+  const handleDeleteAlbum = async (album: Album) => {
+    if (!confirm(`Delete the album "${album.name}"? Its photos will stay in the gallery.`)) return;
     try {
-      const response = await fetch(`/api/folders/${id}`, {
-        method: "DELETE",
-      });
+      const response = await fetch(`/api/albums/${album.id}`, { method: "DELETE" });
       if (response.ok) {
-        setFolders(prev => prev.filter(f => f.id !== id));
-        if (currentFolderId === id) setCurrentFolderId(null);
+        setAlbums(prev => prev.filter(a => a.id !== album.id));
+        if (currentAlbumId === album.id) setCurrentAlbumId(null);
         await fetchPhotos();
       }
     } catch (error) {
-      console.error("Failed to delete folder:", error);
+      console.error("Failed to delete album:", error);
     }
   };
 
-  const handleRenameFolder = async (id: string, newName: string) => {
+  const handleRenameAlbum = async (album: Album) => {
+    const name = prompt("Rename album to:", album.name)?.trim();
+    if (!name || name === album.name) return;
     try {
-      const response = await fetch(`/api/folders/${id}`, {
+      const response = await fetch(`/api/albums/${album.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newName }),
+        body: JSON.stringify({ name }),
       });
       if (response.ok) {
-        setFolders(prev => prev.map(f => f.id === id ? { ...f, name: newName } : f));
+        setAlbums(prev => prev.map(a => a.id === album.id ? { ...a, name } : a));
       }
     } catch (error) {
-      console.error("Failed to rename folder:", error);
+      console.error("Failed to rename album:", error);
     }
   };
 
@@ -601,8 +597,8 @@ export default function App() {
     const matchesSearch = photo.originalName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       photo.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()));
     const matchesTags = selectedTags.length === 0 || selectedTags.every(tag => photo.tags.includes(tag));
-    const matchesFolder = currentFolderId === null || photo.folderId === currentFolderId;
-    return matchesSearch && matchesTags && matchesFolder;
+    const matchesAlbum = currentAlbumId === null || photo.albumIds?.includes(currentAlbumId);
+    return matchesSearch && matchesTags && matchesAlbum;
   }).sort((a, b) => {
     let comparison = 0;
     if (sortBy === "name") {
@@ -616,6 +612,8 @@ export default function App() {
     }
     return sortOrder === "asc" ? comparison : -comparison;
   });
+
+  const currentAlbum = albums.find(a => a.id === currentAlbumId);
 
   const toggleTagFilter = (tag: string) => {
     setSelectedTags(prev => 
@@ -975,12 +973,12 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Folder Navigation */}
+        {/* Album Navigation */}
         <div className="mb-6 flex items-center gap-3 overflow-x-auto pb-2 scrollbar-hide">
           <button
-            onClick={() => setCurrentFolderId(null)}
+            onClick={() => setCurrentAlbumId(null)}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all shrink-0 ${
-              currentFolderId === null
+              currentAlbumId === null
                 ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"
                 : "bg-white border border-stone-200 text-stone-600 hover:border-emerald-500"
             }`}
@@ -989,36 +987,30 @@ export default function App() {
             All Photos
           </button>
           
-          {folders.map(folder => (
-            <div key={folder.id} className="relative group shrink-0">
-              <button
-                onClick={() => setCurrentFolderId(folder.id)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all ${
-                  currentFolderId === folder.id
-                    ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"
-                    : "bg-white border border-stone-200 text-stone-600 hover:border-emerald-500"
-                }`}
-              >
-                <Folder size={16} />
-                {folder.name}
-              </button>
-              <div className="absolute -top-2 -right-2 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
-                <button 
-                  onClick={(e) => { e.stopPropagation(); handleDeleteFolder(folder.id); }}
-                  className="p-1 bg-red-500 text-white rounded-full hover:bg-red-600 shadow-sm"
-                >
-                  <X size={10} />
-                </button>
-              </div>
-            </div>
+          {albums.map(album => (
+            <button
+              key={album.id}
+              onClick={() => setCurrentAlbumId(album.id)}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all shrink-0 ${
+                currentAlbumId === album.id
+                  ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"
+                  : "bg-white border border-stone-200 text-stone-600 hover:border-emerald-500"
+              }`}
+            >
+              <BookImage size={16} />
+              {album.name}
+            </button>
           ))}
 
           <button
-            onClick={() => setShowNewFolderModal(true)}
+            onClick={() => {
+              const name = prompt("Name of the new album:")?.trim();
+              if (name) handleCreateAlbum(name);
+            }}
             className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border border-dashed border-stone-300 text-stone-500 hover:border-emerald-500 hover:text-emerald-600 transition-all shrink-0"
           >
             <Plus size={16} />
-            New Folder
+            New Album
           </button>
 
           <button
@@ -1029,6 +1021,26 @@ export default function App() {
             Trash
           </button>
         </div>
+
+        {currentAlbum && (
+          <div className="mb-6 flex items-center gap-1">
+            <h2 className="text-xl font-bold truncate mr-2">{currentAlbum.name}</h2>
+            <button
+              onClick={() => handleRenameAlbum(currentAlbum)}
+              title="Rename album" aria-label="Rename album"
+              className="p-2 rounded-lg text-stone-400 hover:text-stone-900 hover:bg-stone-100 shrink-0"
+            >
+              <Edit2 size={16} />
+            </button>
+            <button
+              onClick={() => handleDeleteAlbum(currentAlbum)}
+              title="Delete album" aria-label="Delete album"
+              className="p-2 rounded-lg text-stone-400 hover:text-red-600 hover:bg-stone-100 shrink-0"
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        )}
 
         {/* Search and Filters */}
         <div className="mb-6 flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
@@ -1171,7 +1183,7 @@ export default function App() {
                     onUpdateTags={(tags) => handleUpdateTags(photo.id, tags)}
                     onRename={(newName) => handleRename(photo.id, newName)}
                     onView={() => setSelectedPhoto(photo)}
-                    onMove={() => { setSelectedPhotoIds([photo.id]); setShowMoveToFolderModal(true); }}
+                    onAlbums={() => setAlbumPickerIds([photo.id])}
                     isSelected={selectedPhotoIds.includes(photo.id)}
                     onSelect={() => togglePhotoSelection(photo.id)}
                     isBatchMode={isBatchMode}
@@ -1230,13 +1242,13 @@ export default function App() {
                   <span className="hidden lg:inline">Individual</span>
                 </button>
                 <button
-                  onClick={() => setShowMoveToFolderModal(true)}
+                  onClick={() => setAlbumPickerIds(selectedPhotoIds)}
                   disabled={selectedPhotoIds.length === 0 || zipping}
                   className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Move selected items to a folder" aria-label="Move selected items to a folder"
+                  title="Choose albums for selected items" aria-label="Choose albums for selected items"
                 >
-                  <FolderCheck size={18} />
-                  <span className="hidden lg:inline">Move</span>
+                  <BookImage size={18} />
+                  <span className="hidden lg:inline">Albums</span>
                 </button>
                 <button
                   onClick={() => setShowBatchTagModal(true)}
@@ -1276,11 +1288,12 @@ export default function App() {
         <PhotoViewer
           photos={filteredPhotos}
           photo={selectedPhoto}
-          paused={photoToDelete !== null}
+          paused={photoToDelete !== null || albumPickerIds !== null}
           onChange={setSelectedPhoto}
           onClose={() => setSelectedPhoto(null)}
           onRename={handleRename}
           onDelete={setPhotoToDelete}
+          onAlbums={(id) => setAlbumPickerIds([id])}
         />
       )}
 
@@ -1428,111 +1441,16 @@ export default function App() {
         )}
       </AnimatePresence>
 
-        {/* New Folder Modal */}
-        <AnimatePresence>
-          {showNewFolderModal && (
-            <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-              <motion.div
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.9, opacity: 0 }}
-                className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-stone-100"
-              >
-                <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mb-6 text-emerald-600 mx-auto">
-                  <Folder size={32} />
-                </div>
-                <h3 className="text-2xl font-bold text-stone-900 text-center mb-2">New Folder</h3>
-                <p className="text-stone-500 text-center mb-6">Enter a name for your new folder.</p>
-                
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="Folder name..."
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleCreateFolder()}
-                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-2xl mb-6 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                />
+        {albumPickerIds && (
+          <AlbumPicker
+            albums={albums}
+            photos={photos.filter(p => albumPickerIds.includes(p.id))}
+            onSet={handleSetAlbum}
+            onCreate={handleCreateAlbum}
+            onClose={closeAlbumPicker}
+          />
+        )}
 
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setShowNewFolderModal(false)}
-                    className="flex-1 px-6 py-3 bg-stone-100 text-stone-600 font-semibold rounded-2xl hover:bg-stone-200 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleCreateFolder}
-                    disabled={isCreatingFolder || !newFolderName.trim()}
-                    className="flex-1 px-6 py-3 bg-emerald-600 text-white font-semibold rounded-2xl hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2"
-                  >
-                    {isCreatingFolder ? <Loader2 className="animate-spin" size={20} /> : "Create"}
-                  </button>
-                </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
-
-        {/* Move to Folder Modal */}
-        <AnimatePresence>
-          {showMoveToFolderModal && (
-            <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-              <motion.div
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.9, opacity: 0 }}
-                className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-stone-100"
-              >
-                <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mb-6 text-blue-600 mx-auto">
-                  <FolderCheck size={32} />
-                </div>
-                <h3 className="text-2xl font-bold text-stone-900 text-center mb-2">Move {selectedPhotoIds.length} items</h3>
-                <p className="text-stone-500 text-center mb-6">Select a destination folder.</p>
-                
-                <div className="max-h-60 overflow-y-auto space-y-2 mb-6 pr-2 custom-scrollbar">
-                  <button
-                    onClick={() => handleMovePhotos(null)}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl hover:bg-stone-100 transition-colors text-left group"
-                  >
-                    <div className="w-10 h-10 bg-stone-100 rounded-xl flex items-center justify-center text-stone-400 group-hover:bg-white">
-                      <ImageIcon size={20} />
-                    </div>
-                    <div>
-                      <p className="font-medium text-stone-900">Root Gallery</p>
-                      <p className="text-xs text-stone-500">Main collection</p>
-                    </div>
-                  </button>
-
-                  {folders.map(folder => (
-                    <button
-                      key={folder.id}
-                      onClick={() => handleMovePhotos(folder.id)}
-                      className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl hover:bg-stone-100 transition-colors text-left group"
-                    >
-                      <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600 group-hover:bg-white">
-                        <Folder size={20} />
-                      </div>
-                      <div>
-                        <p className="font-medium text-stone-900">{folder.name}</p>
-                        <p className="text-xs text-stone-500">Folder</p>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setShowMoveToFolderModal(false)}
-                    className="flex-1 px-6 py-3 bg-stone-100 text-stone-600 font-semibold rounded-2xl hover:bg-stone-200 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
       <AnimatePresence>
         {showProgressPanel && uploadTasks.length > 0 && (
           <motion.div
@@ -1589,6 +1507,9 @@ export default function App() {
                       }`}
                     />
                   </div>
+                  {task.note && (
+                    <p className="text-[10px] text-stone-500 font-medium truncate">{task.note}</p>
+                  )}
                   {task.error && (
                     <p className="text-[10px] text-red-500 font-medium truncate">
                       {task.error}
