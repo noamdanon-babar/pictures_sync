@@ -1,8 +1,12 @@
 import fs from "fs";
 import path from "path";
+import { execFile } from "child_process";
+import { promisify } from "util";
 import exifr from "exifr";
 
 const THUMB_SIZE = 640;
+const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
+const run = promisify(execFile);
 const HEAD_BYTES = 512 * 1024;
 
 // Loaded on demand so a CPU that sharp does not support costs thumbnails, not the whole app
@@ -22,8 +26,30 @@ const sharpModule = import("sharp").then(
 let queue: Promise<unknown> = Promise.resolve();
 const pending = new Map<string, Promise<boolean>>();
 
-/** Creates the thumbnail unless it exists. Resolves to false if the image cannot be processed. */
-export function ensureThumbnail(source: string, target: string): Promise<boolean> {
+/** Picks a representative frame from around the given second, which skips black opening frames. */
+async function grabFrame(source: string, second: number): Promise<Buffer> {
+  const { stdout } = await run(
+    FFMPEG,
+    [
+      "-nostdin", "-loglevel", "error",
+      "-ss", String(second), "-i", source,
+      // Scale before choosing, so that only small frames are held in memory
+      "-vf", `scale=${THUMB_SIZE}:${THUMB_SIZE}:force_original_aspect_ratio=increase,thumbnail=30`,
+      "-frames:v", "1", "-an", "-pix_fmt", "rgb24", "-c:v", "png", "-f", "image2pipe", "pipe:1",
+    ],
+    { encoding: "buffer", maxBuffer: 64 * 1024 * 1024, timeout: 60_000 },
+  );
+  return stdout;
+}
+
+async function readVideoFrame(source: string): Promise<Buffer> {
+  const frame = await grabFrame(source, 1);
+  if (frame.length > 0) return frame;
+  return grabFrame(source, 0); // shorter than a second
+}
+
+/** Creates the thumbnail unless it exists. Resolves to false if the file cannot be processed. */
+export function ensureThumbnail(source: string, target: string, type: "image" | "video"): Promise<boolean> {
   if (fs.existsSync(target)) return Promise.resolve(true);
 
   const running = pending.get(target);
@@ -35,7 +61,8 @@ export function ensureThumbnail(source: string, target: string): Promise<boolean
       const sharp = await sharpModule;
       if (!sharp) return false;
       await fs.promises.mkdir(path.dirname(target), { recursive: true });
-      await sharp(source, { failOn: "none" })
+      const input = type === "video" ? await readVideoFrame(source) : source;
+      await sharp(input, { failOn: "none" })
         .rotate() // apply the camera orientation
         .resize(THUMB_SIZE, THUMB_SIZE, { fit: "outside", withoutEnlargement: true })
         .webp({ quality: 75 })

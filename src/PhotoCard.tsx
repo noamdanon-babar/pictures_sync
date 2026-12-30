@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Tag, Loader2, Download, Maximize2, Check, FolderCheck, Trash2, X, Plus, Edit2, MoreVertical } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Photo } from "./App";
-import LazyVideo from "./LazyVideo";
+import VideoThumb from "./VideoThumb";
 import { photoDate } from "./photoDate";
 
 interface PhotoCardProps {
@@ -136,8 +136,8 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
         onClick={(e) => { if (!isBatchMode) { e.stopPropagation(); onView(); } }}
         className={`${viewMode === "list" ? "w-20 h-full" : "aspect-square"} relative overflow-hidden bg-stone-100 shrink-0`}
       >
-        {isVideo(photo.filename) ? (
-          <LazyVideo src={`/uploads/${photo.filename}`} className="w-full h-full object-cover" />
+        {photo.type === "video" || isVideo(photo.filename) ? (
+          <VideoThumb photo={photo} className="w-full h-full object-cover" />
         ) : (
           <img
             src={`/thumbs/${photo.id}`}

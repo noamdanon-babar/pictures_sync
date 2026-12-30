@@ -479,7 +479,7 @@ async function startServer() {
     console.log(`[PhotoSync] Saved: ${newPhoto.originalName} -> ${path.join(config.uploadsDir, newPhoto.filename)}`);
 
     res.json(newPhoto);
-    if (type === "image") ensureThumbnail(filePath, thumbPath(newPhoto));
+    ensureThumbnail(filePath, thumbPath(newPhoto), type);
   }));
 
   app.patch("/api/photos/:id/tags", (req, res) => {
@@ -588,8 +588,12 @@ async function startServer() {
     if (!photo) return res.status(404).end();
 
     const target = thumbPath(photo);
-    if (await ensureThumbnail(path.join(config.uploadsDir, photo.filename), target)) {
+    // Early records have no type
+    const type = photo.type || (/\.(mp4|mov|webm)$/i.test(photo.filename) ? "video" : "image");
+    if (await ensureThumbnail(path.join(config.uploadsDir, photo.filename), target, type)) {
       res.sendFile(target, { maxAge: "30d", immutable: true });
+    } else if (type === "video") {
+      res.status(404).end(); // the gallery falls back to a video preview
     } else {
       res.redirect(`/uploads/${encodeURIComponent(photo.filename)}`);
     }

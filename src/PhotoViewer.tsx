@@ -137,7 +137,7 @@ export default function PhotoViewer({ photos, photo, paused, onChange, onClose, 
           style={{ transform: offset ? `translateX(${offset}px)` : undefined, transition: offset ? "none" : "transform 0.2s" }}
         >
           {isVideo(photo) ? (
-            <video src={src} className="w-full h-full object-contain" controls autoPlay playsInline />
+            <video src={src} poster={`/thumbs/${photo.id}`} className="w-full h-full object-contain" controls autoPlay playsInline />
           ) : (
             <img
               src={src}
