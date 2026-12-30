@@ -119,6 +119,16 @@ export default function App() {
     initDirectoryHandle();
   }, []);
 
+  // Close the uploads panel shortly after everything finished; failures stay until dismissed
+  useEffect(() => {
+    if (uploadTasks.length === 0 || uploadTasks.some(t => t.status !== "completed")) return;
+    const timer = setTimeout(() => {
+      setShowProgressPanel(false);
+      setUploadTasks([]);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [uploadTasks]);
+
   const fetchAlbums = async () => {
     try {
       const response = await fetch("/api/albums");
@@ -364,7 +374,7 @@ export default function App() {
       status: 'uploading'
     }));
     
-    setUploadTasks(prev => [...newTasks, ...prev]);
+    setUploadTasks(prev => [...newTasks, ...prev.filter(t => t.status === 'uploading')]);
 
     const uploadPromises = newTasks.map((task, index) => {
       const file = files[index];
