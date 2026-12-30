@@ -1,8 +1,8 @@
 import express from "express";
-import { createServer as createViteServer } from "vite";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { createHash, timingSafeEqual } from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { fileURLToPath } from "url";
 
@@ -12,6 +12,19 @@ const __dirname = path.dirname(__filename);
 const STORAGE_DIR = path.join(process.cwd(), "storage");
 const CONFIG_FILE = path.join(STORAGE_DIR, "config.json");
 const DATA_FILE = path.join(STORAGE_DIR, "data.json");
+
+// Local-only by default. Listening on the network requires a password.
+const BIND_HOST = process.env.BIND_HOST || "127.0.0.1";
+const APP_USER = process.env.APP_USER || "admin";
+const APP_PASSWORD = process.env.APP_PASSWORD || "";
+
+if (!["127.0.0.1", "::1", "localhost"].includes(BIND_HOST) && !APP_PASSWORD) {
+  console.error("APP_PASSWORD must be set when BIND_HOST is not a loopback address.");
+  process.exit(1);
+}
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest();
+const EXPECTED_CREDENTIALS = sha256(`${APP_USER}:${APP_PASSWORD}`);
 
 // Ensure storage directory exists
 if (!fs.existsSync(STORAGE_DIR)) {
@@ -34,6 +47,11 @@ if (fs.existsSync(CONFIG_FILE)) {
   }
 } else {
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+}
+
+// UPLOADS_PATH always wins over a directory saved from the settings screen
+if (process.env.UPLOADS_PATH) {
+  config.uploadsDir = path.resolve(process.env.UPLOADS_PATH);
 }
 
 // Ensure directories and files exist
@@ -87,6 +105,23 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
+  // Unauthenticated so container health checks can reach it
+  app.get("/healthz", (req, res) => {
+    res.send("ok");
+  });
+
+  if (APP_PASSWORD) {
+    app.use((req, res, next) => {
+      const [scheme, encoded] = (req.headers.authorization || "").split(" ");
+      if (scheme.toLowerCase() === "basic" && encoded) {
+        const credentials = Buffer.from(encoded, "base64").toString("utf-8");
+        if (timingSafeEqual(sha256(credentials), EXPECTED_CREDENTIALS)) return next();
+      }
+      res.set("WWW-Authenticate", 'Basic realm="MediaSync", charset="UTF-8"');
+      res.status(401).send("Authentication required");
+    });
+  }
+
   app.use(express.json());
 
   // API Routes
@@ -95,6 +130,10 @@ async function startServer() {
   });
 
   app.post("/api/config/uploads-dir", (req, res) => {
+    if (process.env.UPLOADS_PATH) {
+      return res.status(400).json({ error: "The uploads directory is fixed by the UPLOADS_PATH setting" });
+    }
+
     const { uploadsDir } = req.body;
     if (!uploadsDir || typeof uploadsDir !== "string") {
       return res.status(400).json({ error: "Invalid uploads directory" });
@@ -430,6 +469,7 @@ async function startServer() {
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -443,8 +483,8 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "127.0.0.1", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+  app.listen(PORT, BIND_HOST, () => {
+    console.log(`Server running on http://${BIND_HOST}:${PORT}`);
   });
 }
 

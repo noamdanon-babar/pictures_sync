@@ -1,0 +1,26 @@
+services:
+  mediasync:
+    build: .
+    image: mediasync
+    container_name: mediasync
+    restart: unless-stopped
+    init: true
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${HOST_PORT:-3000}:3000"
+    environment:
+      APP_USER: ${APP_USER:-admin}
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+    volumes:
+      # Photos and videos
+      - type: bind
+        source: ${PHOTOS_DIR:?Set PHOTOS_DIR in .env}
+        target: /photos
+        bind:
+          create_host_path: false
+      # Tags, folders and names (data.json)
+      - type: bind
+        source: ${DATA_DIR:?Set DATA_DIR in .env}
+        target: /app/storage
+        bind:
+          create_host_path: false

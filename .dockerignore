@@ -1,0 +1,9 @@
+.git
+node_modules
+dist
+storage
+.env*
+config.json
+data.json
+.DS_Store
+*.log
