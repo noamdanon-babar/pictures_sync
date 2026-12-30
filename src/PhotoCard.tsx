@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Tag, Loader2, Download, Maximize2, Check, BookImage, Trash2, X, Plus, Edit2, MoreVertical } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Photo } from "./App";
@@ -14,7 +14,10 @@ interface PhotoCardProps {
   onView: () => void;
   onAlbums: () => void;
   isSelected: boolean;
+  /** Already chosen and cannot be changed */
+  isLocked: boolean;
   onSelect: () => void;
+  onLongPress: () => void;
   isBatchMode: boolean;
   directoryHandle: FileSystemDirectoryHandle | null;
   dirPermissionStatus: PermissionState | "prompt";
@@ -22,7 +25,7 @@ interface PhotoCardProps {
   saveFileToDirectory: (filename: string, blob: Blob) => Promise<boolean>;
 }
 
-export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onRename, onView, onAlbums, isSelected, onSelect, isBatchMode, directoryHandle, dirPermissionStatus, requestDirPermission, saveFileToDirectory }: PhotoCardProps) {
+export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onRename, onView, onAlbums, isSelected, isLocked, onSelect, onLongPress, isBatchMode, directoryHandle, dirPermissionStatus, requestDirPermission, saveFileToDirectory }: PhotoCardProps) {
   const [isEditingTags, setIsEditingTags] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
   const [newName, setNewName] = useState(photo.originalName);
@@ -30,8 +33,37 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
   const [downloading, setDownloading] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number, y: number } | null>(null);
 
+  // Holding a finger on a photo starts a selection
+  const press = useRef({ timer: 0, x: 0, y: 0, fired: false, touch: false });
+  const cancelPress = () => clearTimeout(press.current.timer);
+  useEffect(() => cancelPress, []);
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    cancelPress();
+    const touch = e.pointerType === "touch";
+    press.current = { timer: 0, x: e.clientX, y: e.clientY, fired: false, touch };
+    if (!touch || isBatchMode) return;
+    press.current.timer = window.setTimeout(() => {
+      press.current.fired = true;
+      onLongPress();
+    }, 450);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) cancelPress();
+  };
+
+  // Lifting the finger after a long press may also click, which would undo the selection
+  const handleClickCapture = (e: React.MouseEvent) => {
+    if (!press.current.fired) return;
+    press.current.fired = false;
+    e.stopPropagation();
+    e.preventDefault();
+  };
+
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (e.type === "contextmenu" && press.current.touch) return; // Android sends this on a long press
     setContextMenu({ x: e.clientX, y: e.clientY });
   };
 
@@ -124,9 +156,14 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
       initial={{ opacity: 0, scale: 0.9 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.9 }}
-      onClick={() => isBatchMode && onSelect()}
+      onClick={() => isBatchMode && !isLocked && onSelect()}
       onContextMenu={handleContextMenu}
-      className={`group bg-white overflow-hidden border transition-all cursor-pointer ${
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={cancelPress}
+      onPointerCancel={cancelPress}
+      onClickCapture={handleClickCapture}
+      className={`group select-none [-webkit-touch-callout:none] bg-white overflow-hidden border transition-all cursor-pointer ${
         isSelected 
           ? "border-emerald-500 ring-2 ring-emerald-500/20 shadow-lg"
           : "border-stone-200 shadow-sm hover:shadow-md"
@@ -150,9 +187,11 @@ export default function PhotoCard({ photo, viewMode, onDelete, onUpdateTags, onR
         )}
         
         {isBatchMode && (
-          <div className={`absolute inset-0 flex items-center justify-center transition-colors ${isSelected ? "bg-emerald-500/10" : "bg-black/5"}`}>
+          <div className={`absolute inset-0 flex items-center justify-center transition-colors ${isLocked ? "bg-white/60" : isSelected ? "bg-emerald-500/10" : "bg-black/5"}`}>
             <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 transition-all ${
-              isSelected 
+              isLocked
+                ? "bg-stone-400 border-stone-400 text-white"
+                : isSelected 
                 ? "bg-emerald-500 border-emerald-500 text-white" 
                 : "bg-white/50 border-white text-transparent"
             }`}>

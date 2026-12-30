@@ -109,6 +109,8 @@ export default function App() {
   const [currentAlbumId, setCurrentAlbumId] = useState<string | null>(null);
   // Photos whose albums are being chosen
   const [albumPickerIds, setAlbumPickerIds] = useState<string[] | null>(null);
+  // Album that photos are being picked for; the whole gallery is shown meanwhile
+  const [addingToId, setAddingToId] = useState<string | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -474,25 +476,46 @@ export default function App() {
     }
   };
 
-  const handleSetAlbum = async (albumId: string, include: boolean) => {
+  const setAlbumPhotos = async (albumId: string, ids: string[], include: boolean): Promise<boolean> => {
     try {
       const response = await fetch(`/api/albums/${albumId}/photos`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: albumPickerIds, include }),
+        body: JSON.stringify({ ids, include }),
       });
       if (!response.ok) throw new Error(`Status ${response.status}`);
       await fetchPhotos();
+      return true;
     } catch (error) {
       console.error("Failed to update album:", error);
       alert("Could not update the album. Please try again.");
+      return false;
     }
+  };
+
+  const exitSelection = () => {
+    setIsBatchMode(false);
+    setSelectedPhotoIds([]);
+    setAddingToId(null);
   };
 
   const closeAlbumPicker = () => {
     setAlbumPickerIds(null);
+    exitSelection();
+  };
+
+  const startAddingTo = (albumId: string) => {
     setSelectedPhotoIds([]);
-    setIsBatchMode(false);
+    setAddingToId(albumId);
+    setIsBatchMode(true);
+    window.scrollTo(0, 0);
+  };
+
+  const finishAdding = async () => {
+    if (addingToId && await setAlbumPhotos(addingToId, selectedPhotoIds, true)) {
+      exitSelection();
+      window.scrollTo(0, 0);
+    }
   };
 
   const handleCreateAlbum = async (name: string): Promise<Album | null> => {
@@ -607,7 +630,7 @@ export default function App() {
     const matchesSearch = photo.originalName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       photo.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()));
     const matchesTags = selectedTags.length === 0 || selectedTags.every(tag => photo.tags.includes(tag));
-    const matchesAlbum = currentAlbumId === null || photo.albumIds?.includes(currentAlbumId);
+    const matchesAlbum = currentAlbumId === null || addingToId !== null || photo.albumIds?.includes(currentAlbumId);
     return matchesSearch && matchesTags && matchesAlbum;
   }).sort((a, b) => {
     let comparison = 0;
@@ -624,6 +647,22 @@ export default function App() {
   });
 
   const currentAlbum = albums.find(a => a.id === currentAlbumId);
+  const addingTo = albums.find(a => a.id === addingToId);
+
+  const isInTargetAlbum = (photo: Photo) => addingToId !== null && !!photo.albumIds?.includes(addingToId);
+  const selectablePhotos = filteredPhotos.filter(photo => !isInTargetAlbum(photo));
+
+  const areAllSelected = (items: Photo[]) => items.length > 0 && items.every(p => selectedPhotoIds.includes(p.id));
+
+  /** Selects all the given photos, or clears them if they are all selected already */
+  const toggleAll = (items: Photo[]) => {
+    const ids = items.map(p => p.id);
+    const clear = areAllSelected(items);
+    setSelectedPhotoIds(prev => {
+      const others = prev.filter(id => !ids.includes(id));
+      return clear ? others : [...others, ...ids];
+    });
+  };
 
   const toggleTagFilter = (tag: string) => {
     setSelectedTags(prev => 
@@ -753,14 +792,6 @@ export default function App() {
     setIsBatchMode(false);
   };
 
-  const selectAll = () => {
-    if (selectedPhotoIds.length === filteredPhotos.length) {
-      setSelectedPhotoIds([]);
-    } else {
-      setSelectedPhotoIds(filteredPhotos.map(p => p.id));
-    }
-  };
-
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900 font-sans">
       {/* Header */}
@@ -793,8 +824,8 @@ export default function App() {
 
             <button
               onClick={() => {
-                setIsBatchMode(!isBatchMode);
-                if (isBatchMode) setSelectedPhotoIds([]);
+                if (isBatchMode) exitSelection();
+                else setIsBatchMode(true);
               }}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
                 isBatchMode 
@@ -984,55 +1015,64 @@ export default function App() {
         </AnimatePresence>
 
         {/* Album Navigation */}
-        <div className="mb-6 flex items-center gap-3 overflow-x-auto pb-2 scrollbar-hide">
-          <button
-            onClick={() => setCurrentAlbumId(null)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all shrink-0 ${
-              currentAlbumId === null
-                ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"
-                : "bg-white border border-stone-200 text-stone-600 hover:border-emerald-500"
-            }`}
-          >
-            <ImageIcon size={16} />
-            All Photos
-          </button>
-          
-          {albums.map(album => (
+        {addingTo && (
+          <div className="mb-6">
+            <h2 className="text-xl font-bold truncate">Add to {addingTo.name}</h2>
+            <p className="text-sm text-stone-500">Tap the photos to add. Photos already in the album are marked.</p>
+          </div>
+        )}
+
+        {!addingTo && (
+          <div className="mb-6 flex items-center gap-3 overflow-x-auto pb-2 scrollbar-hide">
             <button
-              key={album.id}
-              onClick={() => setCurrentAlbumId(album.id)}
+              onClick={() => setCurrentAlbumId(null)}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all shrink-0 ${
-                currentAlbumId === album.id
+                currentAlbumId === null
                   ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"
                   : "bg-white border border-stone-200 text-stone-600 hover:border-emerald-500"
               }`}
             >
-              <BookImage size={16} />
-              {album.name}
+              <ImageIcon size={16} />
+              All Photos
             </button>
-          ))}
+          
+            {albums.map(album => (
+              <button
+                key={album.id}
+                onClick={() => setCurrentAlbumId(album.id)}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all shrink-0 ${
+                  currentAlbumId === album.id
+                    ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"
+                    : "bg-white border border-stone-200 text-stone-600 hover:border-emerald-500"
+                }`}
+              >
+                <BookImage size={16} />
+                {album.name}
+              </button>
+            ))}
 
-          <button
-            onClick={() => {
-              const name = prompt("Name of the new album:")?.trim();
-              if (name) handleCreateAlbum(name);
-            }}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border border-dashed border-stone-300 text-stone-500 hover:border-emerald-500 hover:text-emerald-600 transition-all shrink-0"
-          >
-            <Plus size={16} />
-            New Album
-          </button>
+            <button
+              onClick={() => {
+                const name = prompt("Name of the new album:")?.trim();
+                if (name) handleCreateAlbum(name).then(album => album && setCurrentAlbumId(album.id));
+              }}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border border-dashed border-stone-300 text-stone-500 hover:border-emerald-500 hover:text-emerald-600 transition-all shrink-0"
+            >
+              <Plus size={16} />
+              New Album
+            </button>
 
-          <button
-            onClick={() => setShowTrash(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-white border border-stone-200 text-stone-600 hover:border-stone-900 transition-all shrink-0"
-          >
-            <Trash2 size={16} />
-            Trash
-          </button>
-        </div>
+            <button
+              onClick={() => setShowTrash(true)}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-white border border-stone-200 text-stone-600 hover:border-stone-900 transition-all shrink-0"
+            >
+              <Trash2 size={16} />
+              Trash
+            </button>
+          </div>
+        )}
 
-        {currentAlbum && (
+        {currentAlbum && !addingTo && (
           <div className="mb-6 flex items-center gap-1">
             <h2 className="text-xl font-bold truncate mr-2">{currentAlbum.name}</h2>
             <button
@@ -1048,6 +1088,13 @@ export default function App() {
               className="p-2 rounded-lg text-stone-400 hover:text-red-600 hover:bg-stone-100 shrink-0"
             >
               <Trash2 size={16} />
+            </button>
+            <button
+              onClick={() => startAddingTo(currentAlbum.id)}
+              className="ml-auto flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 shrink-0"
+            >
+              <Plus size={16} />
+              Add photos
             </button>
           </div>
         )}
@@ -1158,8 +1205,17 @@ export default function App() {
             <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-4 text-stone-400">
               <ImageIcon size={32} />
             </div>
-            <h3 className="text-lg font-medium text-stone-900">No photos found</h3>
-            <p className="text-stone-500">Try uploading some photos or adjusting your search.</p>
+            {currentAlbum && !addingTo && !searchQuery && selectedTags.length === 0 ? (
+              <>
+                <h3 className="text-lg font-medium text-stone-900">This album is empty</h3>
+                <p className="text-stone-500">Use "Add photos" to choose photos from the gallery.</p>
+              </>
+            ) : (
+              <>
+                <h3 className="text-lg font-medium text-stone-900">No photos found</h3>
+                <p className="text-stone-500">Try uploading some photos or adjusting your search.</p>
+              </>
+            )}
           </div>
         ) : (
           <div className={`grid ${
@@ -1175,14 +1231,25 @@ export default function App() {
               {filteredPhotos.flatMap((photo, index) => {
                 const startsMonth = sortBy === "date" &&
                   (index === 0 || monthKey(photo) !== monthKey(filteredPhotos[index - 1]));
+                const monthPhotos = startsMonth && isBatchMode
+                  ? selectablePhotos.filter(p => monthKey(p) === monthKey(photo))
+                  : [];
                 return [
                   startsMonth && (
                     <motion.h2
                       layout
                       key={`month-${monthKey(photo)}`}
-                      className="col-span-full text-lg font-semibold text-stone-900 pt-3 pb-1 lg:pt-0"
+                      className="col-span-full flex items-center justify-between text-lg font-semibold text-stone-900 pt-3 pb-1 lg:pt-0"
                     >
                       {monthLabel(photo)}
+                      {monthPhotos.length > 0 && (
+                        <button
+                          onClick={() => toggleAll(monthPhotos)}
+                          className="px-3 py-1 rounded-lg text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+                        >
+                          {areAllSelected(monthPhotos) ? "Deselect all" : "Select all"}
+                        </button>
+                      )}
                     </motion.h2>
                   ),
                   <PhotoCard
@@ -1195,7 +1262,12 @@ export default function App() {
                     onView={() => setSelectedPhoto(photo)}
                     onAlbums={() => setAlbumPickerIds([photo.id])}
                     isSelected={selectedPhotoIds.includes(photo.id)}
+                    isLocked={isInTargetAlbum(photo)}
                     onSelect={() => togglePhotoSelection(photo.id)}
+                    onLongPress={() => {
+                      setIsBatchMode(true);
+                      setSelectedPhotoIds([photo.id]);
+                    }}
                     isBatchMode={isBatchMode}
                     directoryHandle={directoryHandle}
                     dirPermissionStatus={dirPermissionStatus}
@@ -1221,73 +1293,85 @@ export default function App() {
             <div className="bg-stone-900 text-white px-4 sm:px-6 py-3 sm:py-4 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border border-white/10 backdrop-blur-xl pointer-events-auto">
               <div className="flex items-center gap-3 lg:pr-6 lg:border-r border-white/10">
                 <button
-                  onClick={selectAll}
+                  onClick={() => toggleAll(selectablePhotos)}
                   className="p-2 hover:bg-white/10 rounded-lg transition-colors"
-                  title="Select All"
+                  title="Select All" aria-label="Select all"
                 >
-                  {selectedPhotoIds.length === filteredPhotos.length ? <CheckSquare size={20} /> : <Square size={20} />}
+                  {areAllSelected(selectablePhotos) ? <CheckSquare size={20} /> : <Square size={20} />}
                 </button>
                 <span className="text-sm font-medium whitespace-nowrap">
                   {selectedPhotoIds.length} selected
                 </span>
               </div>
               
-              <div className="flex items-center gap-1.5 sm:gap-3">
-                <button
-                  onClick={handleBatchDownload}
-                  disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:hover:bg-emerald-600 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Download as ZIP" aria-label="Download as ZIP"
-                >
-                  {zipping ? <Loader2 className="animate-spin" size={18} /> : <Download size={18} />}
-                  <span className="hidden lg:inline">ZIP</span>
-                </button>
-                <button
-                  onClick={handleIndividualDownload}
-                  disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Download files individually" aria-label="Download files individually"
-                >
-                  <Files size={18} />
-                  <span className="hidden lg:inline">Individual</span>
-                </button>
-                <button
-                  onClick={() => setAlbumPickerIds(selectedPhotoIds)}
-                  disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Choose albums for selected items" aria-label="Choose albums for selected items"
-                >
-                  <BookImage size={18} />
-                  <span className="hidden lg:inline">Albums</span>
-                </button>
-                <button
-                  onClick={() => setShowBatchTagModal(true)}
-                  disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Tag selected items" aria-label="Tag selected items"
-                >
-                  <Tag size={18} />
-                  <span className="hidden lg:inline">Tag</span>
-                </button>
-                <button
-                  onClick={() => setShowBatchDeleteConfirm(true)}
-                  disabled={selectedPhotoIds.length === 0 || zipping}
-                  className="flex items-center gap-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
-                  title="Delete selected items" aria-label="Delete selected items"
-                >
-                  <Trash2 size={18} />
-                  <span className="hidden lg:inline">Delete</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setIsBatchMode(false);
-                    setSelectedPhotoIds([]);
-                  }}
-                  className="px-3 sm:px-4 py-2 hover:bg-white/10 rounded-xl font-medium transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
+              {addingTo ? (
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={finishAdding}
+                    disabled={selectedPhotoIds.length === 0}
+                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-6 py-2 rounded-xl font-medium"
+                  >
+                    Add to album
+                  </button>
+                  <button onClick={exitSelection} className="px-4 py-2 hover:bg-white/10 rounded-xl font-medium">
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 sm:gap-3">
+                  <button
+                    onClick={handleBatchDownload}
+                    disabled={selectedPhotoIds.length === 0 || zipping}
+                    className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:hover:bg-emerald-600 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                    title="Download as ZIP" aria-label="Download as ZIP"
+                  >
+                    {zipping ? <Loader2 className="animate-spin" size={18} /> : <Download size={18} />}
+                    <span className="hidden lg:inline">ZIP</span>
+                  </button>
+                  <button
+                    onClick={handleIndividualDownload}
+                    disabled={selectedPhotoIds.length === 0 || zipping}
+                    className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                    title="Download files individually" aria-label="Download files individually"
+                  >
+                    <Files size={18} />
+                    <span className="hidden lg:inline">Individual</span>
+                  </button>
+                  <button
+                    onClick={() => setAlbumPickerIds(selectedPhotoIds)}
+                    disabled={selectedPhotoIds.length === 0 || zipping}
+                    className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                    title="Choose albums for selected items" aria-label="Choose albums for selected items"
+                  >
+                    <BookImage size={18} />
+                    <span className="hidden lg:inline">Albums</span>
+                  </button>
+                  <button
+                    onClick={() => setShowBatchTagModal(true)}
+                    disabled={selectedPhotoIds.length === 0 || zipping}
+                    className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                    title="Tag selected items" aria-label="Tag selected items"
+                  >
+                    <Tag size={18} />
+                    <span className="hidden lg:inline">Tag</span>
+                  </button>
+                  <button
+                    onClick={() => setShowBatchDeleteConfirm(true)}
+                    disabled={selectedPhotoIds.length === 0 || zipping}
+                    className="flex items-center gap-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 disabled:opacity-50 px-3 sm:px-4 py-2 rounded-xl font-medium transition-all"
+                    title="Delete selected items" aria-label="Delete selected items"
+                  >
+                    <Trash2 size={18} />
+                    <span className="hidden lg:inline">Delete</span>
+                  </button>
+                  <button
+                    onClick={exitSelection}
+                    className="px-3 sm:px-4 py-2 hover:bg-white/10 rounded-xl font-medium transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           </motion.div>
         )}
@@ -1455,7 +1539,7 @@ export default function App() {
           <AlbumPicker
             albums={albums}
             photos={photos.filter(p => albumPickerIds.includes(p.id))}
-            onSet={handleSetAlbum}
+            onSet={async (albumId, include) => { await setAlbumPhotos(albumId, albumPickerIds, include); }}
             onCreate={handleCreateAlbum}
             onClose={closeAlbumPicker}
           />
